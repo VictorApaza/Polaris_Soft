@@ -13,6 +13,7 @@ use App\Http\Controllers\DocenteMateriaController;
 use App\Http\Controllers\EstudianteController;
 use App\Http\Controllers\EstudiantePortalController;
 use App\Http\Controllers\EstudianteQrController;
+use App\Http\Controllers\ExamenAuxiliarController;
 use App\Http\Controllers\ExamenController;
 use App\Http\Controllers\ExpulsionController;
 use App\Http\Controllers\FotoEstudianteController;
@@ -130,6 +131,10 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
         ->parameters(['examenes' => 'examen'])
         ->except(['create', 'show', 'edit']);
     Route::get('/docente/materias', [DocenteMateriaController::class, 'index'])->name('docente.materias');
+    // TIS 23/11: el docente asigna personal de control como auxiliar de su examen.
+    Route::get('/examenes/{examen}/auxiliares', [ExamenAuxiliarController::class, 'index'])->name('examenes.auxiliares');
+    Route::post('/examenes/{examen}/auxiliares', [ExamenAuxiliarController::class, 'store'])->name('examenes.auxiliares.store');
+    Route::delete('/examenes/{examen}/auxiliares/{usuario}', [ExamenAuxiliarController::class, 'destroy'])->name('examenes.auxiliares.destroy');
 });
 
 // --- Personal de control ---
@@ -218,15 +223,22 @@ Route::middleware(['auth', 'role:administrador,docente'])->group(function () {
 
     Route::get('/reportes', [ReporteController::class, 'index'])->name('reportes.index');
     Route::get('/reportes/examen/{examen}', [ReporteController::class, 'show'])->name('reportes.show');
-    // Reportes exportables en PDF / Excel (RQ16 asistencia, RQ17 ausentes, RQ18 horarios, RQ19 intentos indebidos).
-    Route::get('/reportes/examen/{examen}/asistencia', [ReporteExamenController::class, 'asistencia'])->name('reportes.asistencia');
-    Route::get('/reportes/examen/{examen}/ausentes', [ReporteExamenController::class, 'ausentes'])->name('reportes.ausentes');
-    Route::get('/reportes/examen/{examen}/horarios', [ReporteExamenController::class, 'horarios'])->name('reportes.horarios');
-    Route::get('/reportes/examen/{examen}/intentos-indebidos', [ReporteExamenController::class, 'intentos'])->name('reportes.intentos');
+    // RQ18: cantidades por examen con filtro de fechas y de QR / sistema (reporte general).
+    Route::get('/reportes/cantidades', [ReporteController::class, 'cantidades'])->name('reportes.cantidades');
     Route::post('/incidencias/{incidencia}/revisar', [IncidenciaController::class, 'revisar'])->name('incidencias.revisar');
 
     Route::get('/buscar-estudiantes', [BuscadorEstudiantesController::class, 'index'])->name('buscador.index');
     Route::get('/buscar-estudiantes/{estudiante}', [BuscadorEstudiantesController::class, 'show'])->name('buscador.show');
+});
+
+// --- TIS 23/11: reportes DETALLADOS de cada examen: solo el docente del examen.
+//     El administrador solo ve los reportes generales (/reportes, /reportes/cantidades y el reporte general de cada examen).
+//     Para volver a darle acceso al administrador, cambia 'role:docente' por 'role:administrador,docente'.
+Route::middleware(['auth', 'role:docente'])->group(function () {
+    Route::get('/reportes/examen/{examen}/asistencia', [ReporteExamenController::class, 'asistencia'])->name('reportes.asistencia');
+    Route::get('/reportes/examen/{examen}/ausentes', [ReporteExamenController::class, 'ausentes'])->name('reportes.ausentes');
+    Route::get('/reportes/examen/{examen}/horarios', [ReporteExamenController::class, 'horarios'])->name('reportes.horarios');
+    Route::get('/reportes/examen/{examen}/intentos-indebidos', [ReporteExamenController::class, 'intentos'])->name('reportes.intentos');
 });
 
 // --- Portal del estudiante (entra con código universitario + cédula; se abre 72 h antes del examen) ---
@@ -240,6 +252,7 @@ Route::prefix('estudiante')->group(function () {
         Route::get('/foto', [EstudiantePortalController::class, 'fotoPropia'])->name('estudiante.foto.ver');
         Route::get('/qr', [EstudiantePortalController::class, 'qr'])->name('estudiante.qr');
         Route::post('/password', [EstudiantePortalController::class, 'cambiarPassword'])->name('estudiante.password');
+        Route::post('/datos', [EstudiantePortalController::class, 'guardarDatos'])->name('estudiante.datos');
         Route::post('/salir', [EstudiantePortalController::class, 'logout'])->name('estudiante.logout');
     });
 });

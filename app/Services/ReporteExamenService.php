@@ -33,7 +33,11 @@ class ReporteExamenService
      * Estudiantes que ingresaron al examen (con la hora, el método, el aula y quién lo registró)
      * y el cuadre contra los habilitados: habilitados = presentes + ausentes.
      */
-    public function asistencia(Examen $examen): array
+    /**
+     * @param  string|null  $metodo  filtro opcional: QR | SISTEMA (código o cédula digitados) | CODIGO_UNIV | CI.
+     *                               Solo afecta a la lista de filas; el resumen (habilitados, ausentes, etc.) es siempre el del examen completo.
+     */
+    public function asistencia(Examen $examen, ?string $metodo = null): array
     {
         $consulta = DB::table('ingreso as i')
             ->join('estudiante as e', 'e.id_estudiante', '=', 'i.estudiante_id')
@@ -63,7 +67,21 @@ class ReporteExamenService
         $ausentes = $habilitados->diff($presentes)->count();
         $expulsados = $ingresos->whereNotNull('expulsion_motivo')->count();
 
-        $filas = $ingresos->values()->map(fn ($f, $n) => [
+        // TIS 23/11: cuántos ingresaron por QR y cuántos por el sistema (código universitario o cédula digitados).
+        $conQr = $ingresos->where('metodo_verificacion', 'QR')->count();
+        $conCodigo = $ingresos->where('metodo_verificacion', 'CODIGO_UNIV')->count();
+        $conCi = $ingresos->where('metodo_verificacion', 'CI')->count();
+
+        $visibles = $ingresos->filter(function ($f) use ($metodo) {
+            return match ($metodo) {
+                'QR' => $f->metodo_verificacion === 'QR',
+                'SISTEMA' => $f->metodo_verificacion !== 'QR',
+                'CODIGO_UNIV', 'CI' => $f->metodo_verificacion === $metodo,
+                default => true,
+            };
+        });
+
+        $filas = $visibles->values()->map(fn ($f, $n) => [
             'n' => $n + 1,
             'fecha_hora' => $this->local($f->fecha_hora_ingreso),
             'codigo' => $f->codigo_universitario,
@@ -87,10 +105,12 @@ class ReporteExamenService
                 'expulsados' => $expulsados,
                 'porcentaje' => $habilitados->count() > 0 ? round($presentesHabilitados / $habilitados->count() * 100, 1) : 0.0,
                 'presentes_habilitados' => $presentesHabilitados,
+                'por_metodo' => ['qr' => $conQr, 'codigo' => $conCodigo, 'ci' => $conCi, 'sistema' => $conCodigo + $conCi],
                 // Los habilitados que no ingresaron + los que sí ingresaron deben dar el total de habilitados.
                 'cuadra' => $presentesHabilitados + $ausentes === $habilitados->count(),
             ],
             'filas' => $filas,
+            'metodo_filtro' => $metodo,
         ];
     }
 

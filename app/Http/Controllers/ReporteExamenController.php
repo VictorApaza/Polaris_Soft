@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 /**
- * Sprint 5 · Reportes exportables de un examen (para administrador y docente del examen):
+ * Sprint 5 · Reportes exportables de un examen (TIS 23/11: solo para el docente del examen; el administrador ve los reportes generales):
  *   RQ16 asistencia · RQ17 ausentes · RQ18 horarios de ingreso y cantidad de registrados · RQ19 intentos a un examen que no corresponde.
  * Cada uno se ve en pantalla y se descarga con ?formato=pdf o ?formato=xlsx.
  */
@@ -25,16 +25,20 @@ class ReporteExamenController extends Controller
     public function asistencia(Request $request, Examen $examen)
     {
         $this->autorizar($request, $examen);
-        $datos = $this->reportes->asistencia($examen);
+        $request->validate(['metodo' => ['nullable', 'in:QR,SISTEMA,CODIGO_UNIV,CI']]);
+        $metodo = $request->filled('metodo') ? (string) $request->input('metodo') : null;
+        $datos = $this->reportes->asistencia($examen, $metodo);
         $r = $datos['resumen'];
+        $etiquetaFiltro = ['QR' => 'Solo por QR', 'SISTEMA' => 'Solo por sistema (código o cédula)', 'CODIGO_UNIV' => 'Solo por código universitario', 'CI' => 'Solo por cédula'][$metodo] ?? null;
 
         if ($formato = $this->formato($request)) {
             return $this->descargar($formato, 'asistencia', $examen, [
                 'titulo' => 'Reporte de asistencia',
-                'meta' => $this->meta($examen),
+                'meta' => $this->meta($examen) + ($etiquetaFiltro ? ['Filtro' => $etiquetaFiltro] : []),
                 'resumen' => [
                     'Habilitados' => $r['habilitados'], 'Ingresaron' => $r['ingresaron'], 'Ausentes' => $r['ausentes'],
                     'Expulsados' => $r['expulsados'], '% asistencia' => number_format($r['porcentaje'], 1, ',', '').' %',
+                    'Ingresos por QR' => $r['por_metodo']['qr'], 'Ingresos por sistema (código o cédula)' => $r['por_metodo']['sistema'],
                 ],
                 'secciones' => [[
                     'titulo' => 'Estudiantes que ingresaron ('.count($datos['filas']).')',
@@ -53,6 +57,7 @@ class ReporteExamenController extends Controller
             'examen' => $examen,
             'resumen' => $r,
             'filas' => $this->paginar($datos['filas'], $request),
+            'metodo' => $metodo,
         ]);
     }
 

@@ -4,6 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    @auth
+        <meta name="sciem-user" content="{{ auth()->id() }}">
+        <meta name="sciem-sw" content="{{ asset('sw.js') }}">
+    @endauth
     <title>@yield('title', 'SCIEM') · SCIEM</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -18,6 +22,7 @@
 @endphp
 
 <div class="app">
+    <div class="menu-fondo" data-menu-cerrar></div>
     {{-- ================= SIDEBAR ================= --}}
     <aside class="sidebar">
         <div class="brand">
@@ -95,7 +100,7 @@
         </nav>
 
         <div class="side-foot">
-            <b>Versión Sprint 4</b><br>
+            <b>Versión Sprint 5</b><br>
             Proyecto ISW · Gestión 2026
         </div>
     </aside>
@@ -103,6 +108,7 @@
     <div>
         {{-- ================= TOPBAR ================= --}}
         <header class="topbar">
+            <button class="menu-btn" type="button" data-menu aria-label="Abrir menú" aria-expanded="false">☰</button>
             <h2>SCIEM <span class="muted" style="font-weight:500">– Sistema de Control de Exámenes Masivos</span></h2>
             <div class="user">
                 <span class="avatar">{{ $u->iniciales }}</span>
@@ -141,6 +147,9 @@
 </dialog>
 
 <script src="{{ asset('js/sciem.js') }}"></script>
+@auth
+<script src="{{ asset('js/offline.js') }}"></script>
+@endauth
 @stack('scripts')
 </body>
 </html>

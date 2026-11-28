@@ -71,6 +71,13 @@ class DashboardController extends Controller
             'stats' => $stats,
             'proximos' => $this->proximos($request),
             'periodo' => $this->periodo(),
+            // TIS 23/11: exámenes donde el docente lo asignó como auxiliar de control.
+            'comoAuxiliar' => Examen::with(['materia', 'asignatura'])
+                ->whereHas('auxiliares', fn ($q) => $q->where('users.id', $request->user()->id))
+                ->where('estado', '<>', 'finalizado')
+                ->whereDate('fecha', '>=', today())
+                ->orderBy('fecha')->orderBy('hora_inicio')
+                ->limit(10)->get(),
         ]);
     }
 

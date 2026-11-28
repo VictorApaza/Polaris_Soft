@@ -16,6 +16,36 @@
     @if ($errors->any()) <div class="flash err" role="alert">{{ $errors->first() }}</div> @endif
 
     {{-- ================= MI FOTO ================= --}}
+    @foreach ($cruces as [$a, $b])
+        <div class="flash err" role="alert">
+            ⚠ Tienes dos exámenes a la misma hora el {{ $a->fecha->format('d/m/Y') }}:
+            <b>{{ $a->nombre }}</b> ({{ $a->hora }} a {{ $a->fin->format('H:i') }}) y
+            <b>{{ $b->nombre }}</b> ({{ $b->hora }} a {{ $b->fin->format('H:i') }}).
+            Habla con tus docentes para acordar otro horario.
+        </div>
+    @endforeach
+
+    <section class="p-card" style="margin-bottom:20px">
+        <h2>Mis datos</h2>
+        @if ($estudiante->datos_confirmados_at)
+            <p class="muted">Datos confirmados el {{ \Illuminate\Support\Carbon::parse($estudiante->datos_confirmados_at)->timezone(config('sciem.zona_horaria'))->format('d/m/Y H:i') }}.
+                Carnet: <b>{{ $estudiante->carnet_completo }}</b>. Si hay un error, pide la corrección a la administración.</p>
+        @else
+            <p class="muted">Revisa tu carnet de identidad y completa el complemento si lo tienes. Solo puedes confirmarlos una vez.</p>
+            <form method="POST" action="{{ route('estudiante.datos') }}" style="display:grid;gap:10px;max-width:420px">
+                @csrf
+                <label>Carnet de identidad
+                    <input name="documento_identidad" inputmode="numeric" maxlength="10" required value="{{ old('documento_identidad', $estudiante->documento_identidad) }}">
+                </label>
+                <label>Complemento (opcional, máx. 2 caracteres)
+                    <input name="ci_complemento" maxlength="2" value="{{ old('ci_complemento', $estudiante->ci_complemento) }}">
+                </label>
+                <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="confirmo" value="1" required> Confirmo que mis datos son correctos</label>
+                <button class="btn" type="submit">Guardar y confirmar</button>
+            </form>
+        @endif
+    </section>
+
     <section class="p-card">
         <h2>Mi foto actual</h2>
         <div class="mi-foto">

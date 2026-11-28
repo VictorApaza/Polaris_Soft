@@ -42,6 +42,7 @@
     </section>
 
     {{-- ================= REPORTES PARA DESCARGAR (Sprint 5: RQ16-RQ19, PDF y Excel) ================= --}}
+    @if (auth()->user()->rol === 'docente')
     <section class="seccion no-print">
         <h2>Reportes para descargar en PDF o Excel</h2>
         <div class="quick" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
@@ -67,6 +68,7 @@
             </a>
         </div>
     </section>
+    @endif
 
     {{-- ================= REGISTRAR UNA INCIDENCIA (el docente durante el examen) ================= --}}
     <section class="seccion no-print">

@@ -23,6 +23,13 @@ class Examen extends Model
         return $this->belongsTo(Materia::class);
     }
 
+    /** TIS 23/11: personal de control que el docente asignó como auxiliar de este examen. */
+    public function auxiliares()
+    {
+        return $this->belongsToMany(User::class, 'examen_auxiliar', 'examen_id', 'user_id')
+            ->withPivot('asignado_por')->withTimestamps();
+    }
+
     public function asignatura()
     {
         return $this->belongsTo(Asignatura::class, 'asignatura_id', 'id_asignatura');

@@ -11,6 +11,7 @@
     </div>
 
     @if (session('status')) <div class="flash" role="status">{{ session('status') }}</div> @endif
+    @if (session('warning')) <div class="flash warn" role="alert">{{ session('warning') }}</div> @endif
     @if ($carreras->isEmpty())
         <div class="flash" role="status">
             No hay carreras registradas. Registre al menos un estudiante con carrera o asigne una carrera a una
@@ -75,7 +76,10 @@
                     @endphp
                     <tr>
                         <td class="strong">{{ $e->asignatura->nombre ?? $e->materia->nombre ?? '—' }}
-                            <span class="sub">{{ $e->asignatura?->codigo ?? $e->materia?->sigla }}{{ $e->carrera ? ' · '.$e->carrera : '' }}</span></td>
+                            <span class="sub">{{ $e->asignatura?->codigo ?? $e->materia?->sigla }}{{ $e->carrera ? ' · '.$e->carrera : '' }}</span>
+                            @if (isset($conflictos[$e->id]))
+                                <span class="sub aviso-cruce">⚠ {{ $conflictos[$e->id] }} estudiante(s) tienen otro examen a esta misma hora</span>
+                            @endif</td>
                         <td class="num">{{ $e->fecha->format('d/m/Y') }}</td>
                         <td class="num">{{ $e->hora }}</td>
                         <td class="num">{{ $e->duracion_min }} min</td>
@@ -92,6 +96,8 @@
                                     <svg class="i"><use href="#i-eye"/></svg></button>
                                 <a class="icon-btn" href="{{ route('habilitaciones.index', $e) }}" title="Estudiantes habilitados" aria-label="Estudiantes habilitados">
                                     <svg class="i"><use href="#i-students"/></svg></a>
+                                <a class="icon-btn" href="{{ route('examenes.auxiliares', $e) }}" title="Auxiliares de control" aria-label="Auxiliares de control">
+                                    <svg class="i"><use href="#i-users"/></svg></a>
                                 <button type="button" class="icon-btn" title="Editar" aria-label="Editar"
                                         data-edit="{{ json_encode($payload) }}" data-url="{{ $url }}" data-id="{{ $e->id }}" @disabled($e->estado === 'finalizado')>
                                     <svg class="i"><use href="#i-edit"/></svg></button>

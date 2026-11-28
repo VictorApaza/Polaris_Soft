@@ -34,6 +34,8 @@ class ExpulsionController extends Controller
             'examen_id' => ['required', 'integer', 'exists:examenes,id'],
             'estudiante_id' => ['required', 'integer', 'exists:estudiante,id_estudiante'],
             'motivo' => ['required', 'string', 'min:5', 'max:500'],
+            // TIS 23/11: hora del celular cuando se registró SIN CONEXIÓN. Es solo informativa: la hora oficial es la del servidor.
+            'hora_dispositivo' => ['nullable', 'date'],
         ], [
             'examen_id.required' => 'Falta el examen.',
             'estudiante_id.required' => 'Falta el estudiante.',
@@ -69,7 +71,7 @@ class ExpulsionController extends Controller
                 'ambiente_id' => $ingreso->ambiente_id,
                 'motivo' => trim($data['motivo']),
                 'registrado_por' => $request->user()->id,
-            ]);
+            ] + $this->horaDispositivo($data));
         } catch (UniqueConstraintViolationException $e) {
             // Dos controladores expulsaron al mismo tiempo: la otra expulsión llegó primero.
             return $this->yaExpulsado(Expulsion::de((int) $estudiante->id_estudiante, (int) $examen->id));
@@ -92,6 +94,16 @@ class ExpulsionController extends Controller
                 'registrado_por' => $this->nombreUsuario($request->user()),
             ],
         ], 201);
+    }
+
+    /** Solo si ya existe la columna (migración de TIS 23/11) y el celular mandó la hora de cuando estaba sin conexión. */
+    private function horaDispositivo(array $data): array
+    {
+        if (empty($data['hora_dispositivo']) || ! \Illuminate\Support\Facades\Schema::hasColumn('expulsion', 'hora_dispositivo')) {
+            return [];
+        }
+
+        return ['hora_dispositivo' => Carbon::parse($data['hora_dispositivo'])->timezone(config('sciem.zona_horaria'))->format('Y-m-d H:i:s')];
     }
 
     /** GET /control-ingreso/examen/{examen}/expulsados */
