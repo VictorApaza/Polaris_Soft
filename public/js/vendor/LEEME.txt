@@ -1,0 +1,7 @@
+Aquí debe ir el archivo html5-qrcode.min.js (lector de QR con la cámara), para que funcione sin internet.
+
+Cómo descargarlo (Windows, desde la carpeta del proyecto, en PowerShell):
+
+  Invoke-WebRequest -Uri "https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" -OutFile "public/js/vendor/html5-qrcode.min.js"
+
+Si el archivo no está, el sistema usa automáticamente la copia de internet (cdnjs).

@@ -7,6 +7,7 @@ use App\Models\Docente;
 use App\Models\Examen;
 use App\Models\Grupo;
 use App\Models\Materia;
+use App\Services\ConflictoHorarioService;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -43,7 +44,10 @@ class ExamenController extends Controller
         $carreras = $asignaturas->pluck('carrera')->unique()->sort()->values();
         $ambientes = Ambiente::orderBy('nombre')->get();
 
-        return view('examenes.index', compact('examenes', 'stats', 'asignaturas', 'carreras', 'ambientes'));
+        // TIS 23/11: cuántos estudiantes de cada examen tienen otro examen a la misma hora (aviso al docente).
+        $conflictos = app(ConflictoHorarioService::class)->cantidadesPorExamen($examenes->getCollection());
+
+        return view('examenes.index', compact('examenes', 'stats', 'asignaturas', 'carreras', 'ambientes', 'conflictos'));
     }
 
     public function store(Request $request)
@@ -51,12 +55,15 @@ class ExamenController extends Controller
         $data = $this->validar($request);
 
         try {
-            Examen::create($data);
+            $examen = Examen::create($data);
         } catch (QueryException $e) {
             return $this->errorDuplicado();
         }
 
-        return redirect()->route('examenes.index')->with('status', 'Examen registrado correctamente.');
+        return $this->conAvisoDeHorario(
+            redirect()->route('examenes.index')->with('status', 'Examen registrado correctamente.'),
+            $examen
+        );
     }
 
     public function update(Request $request, Examen $examen)
@@ -70,7 +77,10 @@ class ExamenController extends Controller
             return $this->errorDuplicado();
         }
 
-        return redirect()->route('examenes.index')->with('status', 'Examen actualizado correctamente.');
+        return $this->conAvisoDeHorario(
+            redirect()->route('examenes.index')->with('status', 'Examen actualizado correctamente.'),
+            $examen->fresh()
+        );
     }
 
     public function destroy(Request $request, Examen $examen)
@@ -132,6 +142,18 @@ class ExamenController extends Controller
             ]);
         }
 
+        // Bug 1-1 (Sprint 5): no se puede programar un examen en una hora que ya pasó.
+        // Al EDITAR solo se exige si cambian la fecha o la hora (un examen de hoy que ya empezó puede seguir editándose).
+        $cambiaHorario = ! $actual
+            || $actual->fecha->format('Y-m-d') !== $data['fecha']
+            || $actual->hora !== substr((string) $data['hora_inicio'], 0, 5);
+        $inicioReal = Carbon::createFromFormat('Y-m-d H:i', $data['fecha'].' '.$data['hora_inicio'], config('sciem.zona_horaria'));
+        if ($cambiaHorario && $inicioReal->lessThanOrEqualTo(now())) {
+            throw ValidationException::withMessages([
+                'hora_inicio' => 'No es posible programar un examen en una hora que ya ha transcurrido.',
+            ]);
+        }
+
         // Un ambiente no puede tener dos exámenes que se crucen en el mismo día y horario.
         $inicio = Carbon::createFromFormat('Y-m-d H:i', $data['fecha'].' '.$data['hora_inicio']);
         $fin = $inicio->copy()->addMinutes((int) $data['duracion_min']);
@@ -158,6 +180,27 @@ class ExamenController extends Controller
         $data['capacidad'] = $ambiente->capacidad;
 
         return $data;
+    }
+
+    /**
+     * TIS 23/11: si algún estudiante de este examen tiene otro examen a la misma hora, se le avisa al docente
+     * (mensaje al guardar) y a los estudiantes (correo; en su portal el aviso aparece siempre).
+     */
+    private function conAvisoDeHorario($redireccion, Examen $examen)
+    {
+        $servicio = app(ConflictoHorarioService::class);
+
+        try {
+            $aviso = $servicio->avisoParaDocente($examen);
+            if ($aviso) {
+                $servicio->avisarEstudiantes($examen);
+                $redireccion->with('warning', $aviso);
+            }
+        } catch (\Throwable $e) {
+            report($e);   // el aviso nunca debe impedir que el examen se guarde
+        }
+
+        return $redireccion;
     }
 
     private function autorizar(Request $request, Examen $examen): void

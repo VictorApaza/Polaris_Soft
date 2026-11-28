@@ -6,11 +6,13 @@ use App\Models\AccesoLog;
 use App\Models\Estudiante;
 use App\Models\Habilitacion;
 use App\Models\TransparenciaIngreso;
+use App\Services\ConflictoHorarioService;
 use App\Services\PortalEstudianteService;
 use App\Services\QrEstudianteService;
 use App\Services\ValidadorFotoRostro;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
 
@@ -120,6 +122,47 @@ class EstudiantePortalController extends Controller
         return back()->with('status', 'Tu contraseña se cambió correctamente. La próxima vez entra con la nueva.');
     }
 
+    /**
+     * TIS 23/11 · El estudiante completa y CONFIRMA sus propios datos (carnet y complemento).
+     * Solo se puede una vez: después de confirmar, los cambios los hace la administración.
+     */
+    public function guardarDatos(Request $request)
+    {
+        /** @var Estudiante $estudiante */
+        $estudiante = $request->attributes->get('estudiante');
+
+        if ($estudiante->datos_confirmados_at) {
+            return back()->with('error', 'Tus datos ya fueron confirmados. Si hay un error, pide la corrección a la administración.');
+        }
+
+        $data = $request->validate([
+            'documento_identidad' => [
+                'required', 'regex:/^[0-9]{5,10}$/',
+                Rule::unique('estudiante', 'documento_identidad')->ignore($estudiante->getKey(), 'id_estudiante'),
+            ],
+            'ci_complemento' => ['nullable', 'regex:/^[A-Za-z0-9]{1,2}$/'],
+            'confirmo' => ['accepted'],
+        ], [
+            'documento_identidad.required' => 'Escribe tu carnet de identidad.',
+            'documento_identidad.regex' => 'El carnet debe ser numérico, entre 5 y 10 dígitos.',
+            'documento_identidad.unique' => 'Ese carnet ya está registrado con otro estudiante. Consulta con la administración.',
+            'ci_complemento.regex' => 'El complemento admite máximo 2 caracteres (letras y/o números).',
+            'confirmo.accepted' => 'Marca la casilla para confirmar que tus datos son correctos.',
+        ]);
+
+        $estudiante->forceFill([
+            'documento_identidad' => $data['documento_identidad'],
+            'ci_complemento' => filled($data['ci_complemento'] ?? null) ? strtoupper($data['ci_complemento']) : null,
+            'datos_confirmados_at' => now(),
+        ])->save();
+
+        $aviso = blank($estudiante->password)
+            ? ' Recuerda: mientras no cambies tu contraseña, tu contraseña es tu carnet.'
+            : '';
+
+        return back()->with('status', 'Tus datos se guardaron y quedaron confirmados.'.$aviso);
+    }
+
     public function logout(Request $request)
     {
         $request->session()->forget('estudiante_id');
@@ -159,6 +202,8 @@ class EstudiantePortalController extends Controller
 
         return view('estudiante.panel', [
             'estudiante' => $estudiante,
+            // TIS 23/11: aviso si tiene dos exámenes que se cruzan en el horario.
+            'cruces' => app(ConflictoHorarioService::class)->paresQueSeCruzan($examenes),
             'tarjetas' => $tarjetas,
             'puedeSubirFoto' => (bool) $portal->examenQuePermiteFoto($examenes),
             'examenFoto' => $portal->examenQuePermiteFoto($examenes),

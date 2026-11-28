@@ -26,6 +26,7 @@ class Sprint5ReportesExamenTest extends TestCase
     use DatabaseTransactions;
 
     private User $admin;
+    private User $docente;   // docente de la materia S5-A (TIS 23/11: el detalle por examen es solo del docente)
     private User $control;
     private Examen $examen;
     private Estudiante $a;   // ingresó
@@ -40,6 +41,11 @@ class Sprint5ReportesExamenTest extends TestCase
 
         $this->admin = $this->usuario('administrador', 'adm');
         $this->control = $this->usuario('control', 'ctl');
+
+        $this->docente = $this->usuario('docente', 'doc');
+        $materia = \App\Models\Materia::create(['nombre' => 'Cálculo S5', 'sigla' => 'S5-A']);
+        $perfil = \App\Models\Docente::create(['nombre' => 'Usuario', 'apellido' => 'doc', 'ci' => '9500099', 'user_id' => $this->docente->id]);
+        \App\Models\Grupo::create(['nombre' => 'G1', 'materia_id' => $materia->id, 'docente_id' => $perfil->id]);
 
         $asig = Asignatura::create(['codigo' => 'S5-A', 'nombre' => 'Cálculo S5']);
         $otra = Asignatura::create(['codigo' => 'S5-B', 'nombre' => 'Física S5']);
@@ -118,22 +124,22 @@ class Sprint5ReportesExamenTest extends TestCase
         $this->assertTrue($datos['resumen']['cuadra']);
         $this->assertSame(['Presente', 'Expulsado'], array_column($datos['filas'], 'estado'));
 
-        $this->actingAs($this->admin)->get(route('reportes.asistencia', $this->examen))
+        $this->actingAs($this->docente)->get(route('reportes.asistencia', $this->examen))
             ->assertOk()->assertSee('Apellido1')->assertSee('Expulsado')->assertSee('Descargar PDF');
     }
 
     public function test_rq16_se_exporta_en_pdf_y_en_excel(): void
     {
-        $pdf = $this->actingAs($this->admin)->get(route('reportes.asistencia', [$this->examen, 'formato' => 'pdf']));
+        $pdf = $this->actingAs($this->docente)->get(route('reportes.asistencia', [$this->examen, 'formato' => 'pdf']));
         $pdf->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
         $this->assertStringContainsString('attachment; filename="reporte-asistencia-', (string) $pdf->headers->get('Content-Disposition'));
 
-        $xlsx = $this->actingAs($this->admin)->get(route('reportes.asistencia', [$this->examen, 'formato' => 'xlsx']));
+        $xlsx = $this->actingAs($this->docente)->get(route('reportes.asistencia', [$this->examen, 'formato' => 'xlsx']));
         $xlsx->assertOk();
         $this->assertStringStartsWith('PK', $xlsx->getContent());   // un .xlsx es un zip
 
-        $this->actingAs($this->admin)->get(route('reportes.asistencia', [$this->examen, 'formato' => 'doc']))->assertStatus(422);
+        $this->actingAs($this->docente)->get(route('reportes.asistencia', [$this->examen, 'formato' => 'doc']))->assertStatus(422);
     }
 
     // ---------------- RQ17 ----------------
@@ -148,9 +154,9 @@ class Sprint5ReportesExamenTest extends TestCase
         $this->assertSame(2, $datos['resumen']['presentes']);
         $this->assertSame(1, $datos['resumen']['inhabilitados']);
 
-        $this->actingAs($this->admin)->get(route('reportes.ausentes', $this->examen))
+        $this->actingAs($this->docente)->get(route('reportes.ausentes', $this->examen))
             ->assertOk()->assertSee('Apellido3')->assertDontSee('Apellido1');
-        $this->actingAs($this->admin)->get(route('reportes.ausentes', [$this->examen, 'formato' => 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($this->docente)->get(route('reportes.ausentes', [$this->examen, 'formato' => 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
     }
 
     // ---------------- RQ18 ----------------
@@ -171,9 +177,9 @@ class Sprint5ReportesExamenTest extends TestCase
             $this->assertSame(2, array_sum(array_column(app(ReporteExamenService::class)->horarios($this->examen, $m)['franjas'], 'cantidad')));
         }
 
-        $this->actingAs($this->admin)->get(route('reportes.horarios', [$this->examen, 'franja' => 30]))->assertOk();
-        $this->actingAs($this->admin)->get(route('reportes.horarios', [$this->examen, 'franja' => 7]))->assertSessionHasErrors('franja');
-        $this->actingAs($this->admin)->get(route('reportes.horarios', [$this->examen, 'formato' => 'xlsx']))->assertOk();
+        $this->actingAs($this->docente)->get(route('reportes.horarios', [$this->examen, 'franja' => 30]))->assertOk();
+        $this->actingAs($this->docente)->get(route('reportes.horarios', [$this->examen, 'franja' => 7]))->assertSessionHasErrors('franja');
+        $this->actingAs($this->docente)->get(route('reportes.horarios', [$this->examen, 'formato' => 'xlsx']))->assertOk();
     }
 
     // ---------------- RQ19 ----------------
@@ -192,9 +198,9 @@ class Sprint5ReportesExamenTest extends TestCase
         $json = $this->actingAs($this->admin)->getJson(route('intentos.examen', ['examen' => $this->examen, 'motivo' => ExamenNoCorrespondeService::MOTIVO]))->json();
         $this->assertSame($json['total'], $datos['resumen']['intentos']);
 
-        $this->actingAs($this->admin)->get(route('reportes.intentos', $this->examen))
+        $this->actingAs($this->docente)->get(route('reportes.intentos', $this->examen))
             ->assertOk()->assertSee('Apellido5')->assertSee('Física S5');
-        $this->actingAs($this->admin)->get(route('reportes.intentos', [$this->examen, 'formato' => 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($this->docente)->get(route('reportes.intentos', [$this->examen, 'formato' => 'pdf']))->assertOk()->assertHeader('Content-Type', 'application/pdf');
     }
 
     // ---------------- Permisos ----------------
@@ -204,5 +210,45 @@ class Sprint5ReportesExamenTest extends TestCase
         foreach (['reportes.asistencia', 'reportes.ausentes', 'reportes.horarios', 'reportes.intentos'] as $ruta) {
             $this->actingAs($this->control)->get(route($ruta, $this->examen))->assertForbidden();
         }
+    }
+
+    public function test_el_administrador_solo_ve_los_reportes_generales(): void
+    {
+        // Reportes generales: sí.
+        $this->actingAs($this->admin)->get(route('reportes.index'))->assertOk();
+        $this->actingAs($this->admin)->get(route('reportes.cantidades'))->assertOk();
+        $this->actingAs($this->admin)->get(route('reportes.show', $this->examen))->assertOk();
+
+        // Reportes detallados de un examen: no (son del docente).
+        foreach (['reportes.asistencia', 'reportes.ausentes', 'reportes.horarios', 'reportes.intentos'] as $ruta) {
+            $this->actingAs($this->admin)->get(route($ruta, $this->examen))->assertForbidden();
+        }
+    }
+
+    public function test_cantidades_filtra_por_fechas_y_separa_qr_de_sistema(): void
+    {
+        $hoy = now()->toDateString();
+
+        $r = $this->actingAs($this->admin)->get(route('reportes.cantidades', ['desde' => $hoy, 'hasta' => $hoy]));
+        $r->assertOk()->assertSee('Cálculo S5')->assertDontSee('Física S5');
+
+        $this->actingAs($this->admin)->get(route('reportes.cantidades', ['desde' => $hoy, 'hasta' => '2000-01-01']))->assertSessionHasErrors('hasta');
+
+        $pdf = $this->actingAs($this->admin)->get(route('reportes.cantidades', ['formato' => 'pdf']));
+        $pdf->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    }
+
+    public function test_asistencia_cuenta_ingresos_por_qr_y_por_sistema_y_filtra(): void
+    {
+        $datos = app(ReporteExamenService::class)->asistencia($this->examen);
+        $this->assertSame(2, $datos['resumen']['por_metodo']['qr'] + $datos['resumen']['por_metodo']['sistema']);
+
+        $soloQr = app(ReporteExamenService::class)->asistencia($this->examen, 'QR');
+        $soloSistema = app(ReporteExamenService::class)->asistencia($this->examen, 'SISTEMA');
+        $this->assertCount($datos['resumen']['por_metodo']['qr'], $soloQr['filas']);
+        $this->assertCount($datos['resumen']['por_metodo']['sistema'], $soloSistema['filas']);
+
+        $this->actingAs($this->docente)->get(route('reportes.asistencia', [$this->examen, 'metodo' => 'QR']))->assertOk();
+        $this->actingAs($this->docente)->get(route('reportes.asistencia', [$this->examen, 'metodo' => 'XX']))->assertSessionHasErrors('metodo');
     }
 }

@@ -85,7 +85,7 @@
 
         <section class="card" style="margin-top:12px">
             <div class="scroll">
-                <table class="ev-tabla" id="ev-tabla">
+                <table class="ev-tabla tabla-tarjetas" id="ev-tabla">
                     <thead id="ev-thead"></thead>
                     <tbody id="ev-tbody"></tbody>
                 </table>
@@ -336,12 +336,15 @@
         confirmar.disabled = true;
         $('exp-error').style.display = 'none';
         try {
-            const res = await fetch(URL_EXPULSAR, {
-                method: 'POST', credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF },
-                body: JSON.stringify({ examen_id: EXAMEN, estudiante_id: aExpulsar.estudiante_id, motivo: $('exp-motivo').value.trim() }),
-            });
-            const json = await res.json().catch(() => ({}));
+            const cuerpoExp = { examen_id: EXAMEN, estudiante_id: aExpulsar.estudiante_id, motivo: $('exp-motivo').value.trim() };
+            // TIS 23/11: sin conexión la expulsión se guarda en el celular y se envía sola al volver internet.
+            const { res, json, encolado } = await window.SciemOffline.enviarJson(URL_EXPULSAR, cuerpoExp, 'Expulsión de ' + aExpulsar.nombre);
+            if (encolado) {
+                dlgExp.close();
+                aExpulsar = null;
+                alert('Sin conexión: la expulsión quedó guardada en este celular y se enviará sola cuando vuelva internet.');
+                return;
+            }
             if (res.ok) {
                 expulsados = [json.expulsion, ...expulsados.filter((x) => x.estudiante_id !== json.expulsion.estudiante_id)];
                 dlgExp.close();
@@ -384,6 +387,8 @@
             bt.title = err.message || 'No se pudo marcar como revisada.';
         }
     });
+
+    document.addEventListener('sciem:sincronizado', () => { expulsados = []; actualizar(); });   // TIS 23/11: se enviaron operaciones guardadas sin conexión
 
     actualizar();
     timer = setInterval(actualizar, CADA_MS);

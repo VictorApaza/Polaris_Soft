@@ -42,7 +42,7 @@ class SituacionExcepcional extends Model
     /** fecha_hora y estado NO están aquí a propósito: los pone el servidor. */
     protected $fillable = [
         'examen_id', 'estudiante_id', 'categoria', 'detalle',
-        'ambiente_origen_id', 'ambiente_destino_id', 'registrado_por',
+        'ambiente_origen_id', 'ambiente_destino_id', 'registrado_por', 'hora_dispositivo',
     ];
 
     protected $casts = [

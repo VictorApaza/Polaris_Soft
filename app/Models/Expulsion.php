@@ -20,7 +20,7 @@ class Expulsion extends Model
     public $timestamps = false;
 
     /** fecha_hora NO está aquí a propósito: nadie puede asignarla desde fuera. */
-    protected $fillable = ['examen_id', 'estudiante_id', 'ambiente_id', 'motivo', 'registrado_por'];
+    protected $fillable = ['examen_id', 'estudiante_id', 'ambiente_id', 'motivo', 'registrado_por', 'hora_dispositivo'];
 
     protected $casts = ['fecha_hora' => 'datetime'];
 

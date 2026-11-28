@@ -243,7 +243,8 @@
 @endsection
 
 @push('scripts')
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+{{-- TIS 23/11: primero la copia local (public/js/vendor/html5-qrcode.min.js, funciona sin internet); si no existe, se usa la de internet. --}}
+<script src="{{ asset('js/vendor/html5-qrcode.min.js') }}" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js';document.head.appendChild(s);"></script>
 <script>
 (function () {
     const URL_VERIFICAR = @json(route('verificacion.verificar'));
@@ -908,7 +909,14 @@
         if (cat === 'CAMBIO_AMBIENTE') cuerpo.ambiente_destino_id = Number(sit('sit-destino').value);
 
         try {
-            const { res, json } = await enviar(URL_SITUACION, cuerpo);
+            // TIS 23/11: sin conexión la situación se guarda en el celular y se envía sola al volver internet.
+            const envio = await window.SciemOffline.enviarJson(URL_SITUACION, cuerpo, 'Situación excepcional');
+            if (envio.encolado) {
+                dlgSit.close();
+                avisoSituacion('Sin conexión: la situación quedó guardada en este celular y se enviará sola cuando vuelva internet.');
+                return;
+            }
+            const { res, json } = envio;
             if (res.ok && json.situacion) {
                 dlgSit.close();
                 sonidoOk();

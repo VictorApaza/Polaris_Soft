@@ -209,3 +209,39 @@ function confirmarEliminar(form, mensaje) {
     d.querySelector('[data-confirmar-ok]').onclick = () => { d.close(); form.submit(); };
     d.showModal();
 }
+
+/* ================= TIS 23/11 · RQ25 uso desde móvil ================= */
+// Menú lateral como cajón en pantallas angostas (botón ☰ en la barra superior).
+document.addEventListener('DOMContentLoaded', () => {
+    const app = document.querySelector('.app');
+    const btn = document.querySelector('[data-menu]');
+    if (!app || !btn) return;
+
+    const alternar = (abrir) => {
+        app.classList.toggle('menu-abierto', abrir);
+        btn.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+    };
+    btn.addEventListener('click', () => alternar(!app.classList.contains('menu-abierto')));
+    document.querySelectorAll('[data-menu-cerrar]').forEach((x) => x.addEventListener('click', () => alternar(false)));
+    document.querySelectorAll('.sidebar a').forEach((a) => a.addEventListener('click', () => alternar(false)));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') alternar(false); });
+});
+
+// Tablas con class="tabla-tarjetas": cada celda lleva su título (data-label) para verse como tarjeta en el celular.
+function etiquetarTablasTarjeta() {
+    document.querySelectorAll('table.tabla-tarjetas').forEach((t) => {
+        const titulos = Array.from(t.querySelectorAll('thead th')).map((th) => th.textContent.trim());
+        t.querySelectorAll('tbody tr').forEach((tr) => {
+            Array.from(tr.children).forEach((td, i) => {
+                if (titulos[i] && td.getAttribute('data-label') !== titulos[i]) td.setAttribute('data-label', titulos[i]);
+            });
+        });
+    });
+}
+document.addEventListener('DOMContentLoaded', () => {
+    etiquetarTablasTarjeta();
+    // las tablas de control en vivo se pintan con JavaScript: se re-etiquetan cuando cambian
+    document.querySelectorAll('table.tabla-tarjetas tbody').forEach((tb) => {
+        new MutationObserver(etiquetarTablasTarjeta).observe(tb, { childList: true });
+    });
+});

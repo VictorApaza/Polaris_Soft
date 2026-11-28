@@ -226,9 +226,41 @@ dialog::backdrop{background:rgba(7,26,64,.55);backdrop-filter:blur(2px)}
 }
 
 @media (max-width:1000px){
-  .app{grid-template-columns:1fr}.sidebar{display:none}
+  .app{grid-template-columns:1fr}
   .stats,.stats.three,.quick,.toolbar,.row2{grid-template-columns:1fr}
   main{padding:20px 16px}.who{display:none}
+}
+
+/* ================= TIS 23/11 · RQ25 uso desde móvil ================= */
+.menu-btn,.menu-fondo{display:none}
+.flash.warn{background:#fef3c7;color:#92400e}
+.chip.activo{background:var(--navy-900);color:#fff;border-color:var(--navy-900)}
+.aviso-cruce{display:block;color:var(--danger);font-weight:600;font-size:12px;margin-top:2px}
+@media (max-width:1000px){
+  /* el menú lateral pasa a ser un cajón que se abre con el botón ☰ */
+  .sidebar{display:flex;position:fixed;left:0;top:0;bottom:0;width:264px;height:100%;overflow-y:auto;z-index:60;transform:translateX(-105%);transition:transform .2s ease}
+  .app.menu-abierto .sidebar{transform:none}
+  .app.menu-abierto .menu-fondo{display:block;position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:55}
+  .menu-btn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin-right:8px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:22px;line-height:1;cursor:pointer;flex:none}
+  .topbar{padding:0 12px;gap:6px}
+  .topbar h2{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .topbar h2 .muted{display:none}
+  /* zonas táctiles de al menos 44 px */
+  .btn,.btn-mini,button,select,input:not([type=checkbox]):not([type=radio]),.nav a{min-height:44px}
+  .icon-btn{width:44px;height:44px}
+  .head{flex-wrap:wrap;gap:10px}
+  .head-actions{width:100%;flex-wrap:wrap}
+  body{overflow-x:hidden}
+}
+@media (max-width:700px){
+  /* las tablas marcadas como .tabla-tarjetas se muestran como tarjetas */
+  table.tabla-tarjetas thead{display:none}
+  table.tabla-tarjetas,table.tabla-tarjetas tbody,table.tabla-tarjetas tr,table.tabla-tarjetas td{display:block;width:100%;box-sizing:border-box}
+  table.tabla-tarjetas tr{border:1px solid var(--line);border-radius:10px;margin:10px 0;padding:8px 12px;background:#fff}
+  table.tabla-tarjetas td{display:flex;justify-content:space-between;align-items:center;gap:12px;border:0;padding:6px 0;text-align:right}
+  table.tabla-tarjetas td::before{content:attr(data-label);font-weight:600;color:var(--muted);text-align:left;flex:none}
+  table.tabla-tarjetas td.empty{display:block;text-align:center}
+  table.tabla-tarjetas td.empty::before{content:none}
 }
 
 /* ================= Fotos, portal del estudiante, reportes ================= */

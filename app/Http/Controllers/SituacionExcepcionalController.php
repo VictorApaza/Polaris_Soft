@@ -36,6 +36,8 @@ class SituacionExcepcionalController extends Controller
             'examen_id' => ['required', 'integer', 'exists:examenes,id'],
             'categoria' => ['required', 'string', Rule::in(array_keys(SituacionExcepcional::CATEGORIAS))],
             'detalle' => ['required', 'string', 'min:5', 'max:1000'],
+            // TIS 23/11: hora del celular si se registró SIN CONEXIÓN (solo informativa; la oficial es la del servidor).
+            'hora_dispositivo' => ['nullable', 'date'],
             // El estudiante se indica por su id o, más cómodo en la puerta, por su código universitario o cédula.
             'estudiante_id' => ['nullable', 'integer', 'exists:estudiante,id_estudiante'],
             'estudiante_ref' => ['nullable', 'string', 'max:30'],
@@ -93,7 +95,7 @@ class SituacionExcepcionalController extends Controller
             'ambiente_origen_id' => $origenId,
             'ambiente_destino_id' => $destinoId,
             'registrado_por' => $request->user()->id,
-        ]);
+        ] + $this->horaDispositivo($data));
 
         $situacion->refresh()->load($this->relaciones());
 
@@ -226,5 +228,15 @@ class SituacionExcepcionalController extends Controller
         }
 
         return trim(($usuario->nombre ?? '').' '.($usuario->apellido ?? '')) ?: (string) $usuario->name;
+    }
+
+    /** Solo si ya existe la columna (migración de TIS 23/11) y el celular mandó la hora de cuando estaba sin conexión. */
+    private function horaDispositivo(array $data): array
+    {
+        if (empty($data['hora_dispositivo']) || ! \Illuminate\Support\Facades\Schema::hasColumn('situacion_excepcional', 'hora_dispositivo')) {
+            return [];
+        }
+
+        return ['hora_dispositivo' => \Illuminate\Support\Carbon::parse($data['hora_dispositivo'])->timezone(config('sciem.zona_horaria'))->format('Y-m-d H:i:s')];
     }
 }

@@ -39,5 +39,29 @@
         </a>
     </section>
 
+    @if ($comoAuxiliar->isNotEmpty())
+        <div class="section-title"><span><svg class="i sm"><use href="#i-users"/></svg> Exámenes donde eres auxiliar</span></div>
+        <section class="card" style="margin-top:12px">
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>Examen</th><th>Fecha y hora</th><th>Aula</th><th class="t-right">Ir a</th></tr></thead>
+                    <tbody>
+                    @foreach ($comoAuxiliar as $e)
+                        <tr>
+                            <td class="strong">{{ $e->nombre }}<span class="sub">{{ $e->carrera }}</span></td>
+                            <td class="num">{{ $e->fecha->format('d/m/Y') }} {{ $e->hora }}</td>
+                            <td>{{ $e->ambiente }}</td>
+                            <td class="t-right">
+                                <a class="btn-mini" href="{{ route('verificacion.index') }}">Verificar</a>
+                                <a class="btn-mini" href="{{ route('en-vivo.examen', $e) }}">En vivo</a>
+                            </td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    @endif
+
     @include('partials.proximos-examenes')
 @endsection
