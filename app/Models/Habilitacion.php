@@ -63,6 +63,28 @@ class Habilitacion extends Model
         return array_values(array_intersect(array_map('intval', $ids), $candidatos));
     }
 
+    /**
+     * Separa una lista de estudiantes en los que están ACTIVOS (se pueden habilitar) y los que no
+     * (inactivos u observados: el control de ingreso los rechazaría igual).
+     *
+     * @return array{activos: array<int,int>, no_activos: array<int,int>}
+     */
+    public static function separarActivos(array $ids): array
+    {
+        $ids = array_map('intval', $ids);
+        if (! $ids) {
+            return ['activos' => [], 'no_activos' => []];
+        }
+
+        $activos = Estudiante::whereIn('id_estudiante', $ids)->where('estado', 'ACTIVO')
+            ->pluck('id_estudiante')->map(fn ($v) => (int) $v)->all();
+
+        return [
+            'activos' => array_values(array_intersect($ids, $activos)),
+            'no_activos' => array_values(array_diff($ids, $activos)),
+        ];
+    }
+
     /** Candidatos del examen; si se indica grupo (solo modelo por materia), solo los de ese grupo. */
     public static function idsDelGrupo(Examen $examen, ?int $grupoId = null): array
     {

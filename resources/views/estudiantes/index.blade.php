@@ -262,9 +262,9 @@
     }
     selFacultad.addEventListener('change', () => cargarCarreras(null));
 
-    // El correo siempre es "codigo@universidad.edu" (sin posibilidad de escribirlo a mano).
+    // El correo siempre es "codigo@est.umss.edu" (sin posibilidad de escribirlo a mano).
     function actualizarCorreo() {
-        inCorreo.value = inCodigo.value.length === 9 ? inCodigo.value + '@universidad.edu' : '';
+        inCorreo.value = inCodigo.value.length === 9 ? inCodigo.value + '@est.umss.edu' : '';
     }
     inCodigo.addEventListener('input', actualizarCorreo);
 

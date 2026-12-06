@@ -7,6 +7,7 @@ use App\Models\Estudiante;
 use App\Models\Examen;
 use App\Models\Habilitacion;
 use App\Services\QrEstudianteService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
@@ -38,8 +39,15 @@ class EstudianteQrController extends Controller
         ]);
     }
 
-    public function enviarHabilitados(Examen $examen)
+    public function enviarHabilitados(Request $request, Examen $examen)
     {
+        // El docente solo puede enviar los QR de los exámenes de sus propias materias (TC-254).
+        abort_unless($examen->permiteA($request->user()), 403, 'Ese examen no es de una de tus materias.');
+
+        if ($examen->estado === 'cancelado') {
+            return back()->with('error', 'El examen está cancelado: no se envían códigos QR.');
+        }
+
         $estudiantes = Estudiante::whereIn(
             'id_estudiante',
             Habilitacion::where('examen_id', $examen->id)->where('estado', 'habilitado')->pluck('estudiante_id')
@@ -51,10 +59,12 @@ class EstudianteQrController extends Controller
 
         $enviados = 0;
         $fallidos = 0;
+        $sinQr = [];   // nombres de quienes NO recibieron su QR, para decírselo al usuario
 
         foreach ($estudiantes as $estudiante) {
-            if (! $estudiante->correo_institucional) {
+            if (! $estudiante->correo_institucional || ! filter_var($estudiante->correo_institucional, FILTER_VALIDATE_EMAIL)) {
                 $fallidos++;
+                $sinQr[] = $estudiante->nombre_completo.' (sin correo válido)';
                 continue;
             }
 
@@ -67,13 +77,19 @@ class EstudianteQrController extends Controller
             } catch (\Throwable $e) {
                 Log::warning('No se pudo enviar el QR a '.$estudiante->correo_institucional.': '.$e->getMessage());
                 $fallidos++;
+                $sinQr[] = $estudiante->nombre_completo.' (error al enviar)';
             }
         }
 
         $mensaje = "Se envió el QR a {$enviados} estudiante(s) habilitado(s).";
 
-        return $fallidos
-            ? back()->with('error', $mensaje." No se pudo enviar a {$fallidos} (sin correo o error de envío; revisa MAIL_* en el .env).")
-            : back()->with('status', $mensaje);
+        if (! $fallidos) {
+            return back()->with('status', $mensaje);
+        }
+
+        // Se muestran los primeros nombres para que se sepa a quién reenviarle el QR.
+        $lista = implode('; ', array_slice($sinQr, 0, 8)).(count($sinQr) > 8 ? '; y '.(count($sinQr) - 8).' más' : '');
+
+        return back()->with('error', $mensaje." No se pudo enviar a {$fallidos}: {$lista}. Si fallan todos, revisa la configuración MAIL_* del servidor.");
     }
 }

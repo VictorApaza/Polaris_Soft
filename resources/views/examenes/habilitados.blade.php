@@ -20,6 +20,7 @@
     </div>
 
     @if (session('status')) <div class="flash" role="status">{{ session('status') }}</div> @endif
+    @if (session('error')) <div class="flash err" role="alert">{{ session('error') }}</div> @endif
     @if ($errors->any()) <div class="flash err" role="alert">{{ $errors->first() }}</div> @endif
 
     {{-- Resumen + filtro por grupo --}}

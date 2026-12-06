@@ -99,7 +99,7 @@ class DatabaseSeeder extends Seeder
                 'nombres' => $nom,
                 'apellidos' => $ape,
                 'carrera' => $carrera,
-                'correo_institucional' => $codigo.'@universidad.edu',
+                'correo_institucional' => $codigo.'@est.umss.edu',
                 'estado' => $i === 4 ? 'OBSERVADO' : ($i === 9 ? 'INACTIVO' : 'ACTIVO'),
             ]);
 

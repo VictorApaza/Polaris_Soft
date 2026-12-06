@@ -5,8 +5,14 @@ namespace App\Http\Controllers;
 use App\Models\Ambiente;
 use App\Models\Docente;
 use App\Models\Examen;
+use App\Models\Expulsion;
 use App\Models\Grupo;
+use App\Models\Habilitacion;
+use App\Models\Incidencia;
+use App\Models\Ingreso;
+use App\Models\IntentoIngreso;
 use App\Models\Materia;
+use App\Models\Verificacion;
 use App\Services\ConflictoHorarioService;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
@@ -26,6 +32,9 @@ class ExamenController extends Controller
 
     public function index(Request $request)
     {
+        // Los exámenes cuya hora de fin ya pasó se marcan como finalizados (el estado no cambiaba solo).
+        Examen::actualizarVencidos();
+
         $examenes = Examen::with(['materia' => fn ($q) => $q->withCount('asignaciones')])
             ->deDocente($request->user())
             ->buscar($request->string('buscar')->toString())
@@ -86,9 +95,36 @@ class ExamenController extends Controller
     public function destroy(Request $request, Examen $examen)
     {
         $this->autorizar($request, $examen);
-        $examen->delete();
+
+        // Un examen con estudiantes habilitados o con registros de control ya no se puede borrar (se perdería la
+        // trazabilidad de ingresos). Si no se va a tomar, se cambia su estado a "Cancelado".
+        if ($this->tieneRegistros($examen)) {
+            return redirect()->route('examenes.index')->with('error',
+                'No se puede eliminar este examen porque ya tiene estudiantes habilitados o registros de control '
+                .'(ingresos, verificaciones, expulsiones o incidencias). Si no se va a tomar, cámbialo al estado Cancelado.');
+        }
+
+        try {
+            $examen->delete();
+        } catch (QueryException $e) {
+            report($e);
+
+            return redirect()->route('examenes.index')->with('error',
+                'No se pudo eliminar el examen porque tiene registros asociados. Cámbialo al estado Cancelado.');
+        }
 
         return redirect()->route('examenes.index')->with('status', 'Examen eliminado.');
+    }
+
+    /** ¿Tiene habilitados o cualquier registro de control que no debe perderse? */
+    private function tieneRegistros(Examen $examen): bool
+    {
+        return Habilitacion::where('examen_id', $examen->id)->where('estado', 'habilitado')->exists()
+            || Ingreso::where('examen_id', $examen->id)->exists()
+            || Expulsion::where('examen_id', $examen->id)->exists()
+            || Verificacion::where('examen_id', $examen->id)->exists()
+            || IntentoIngreso::where('examen_id', $examen->id)->exists()
+            || Incidencia::where('examen_id', $examen->id)->exists();
     }
 
     private function validar(Request $request, ?Examen $actual = null): array
@@ -104,7 +140,7 @@ class ExamenController extends Controller
                     ->ignore($actual?->id),
             ],
             'carrera' => ['required', 'string', 'max:150', Rule::in($this->asignaturasDisponibles($request)->pluck('carrera')->unique()->all())],
-            'fecha' => ['required', 'date', 'after_or_equal:today'],
+            'fecha' => ['required', 'date', 'after_or_equal:today', 'before_or_equal:'.now()->addDays((int) config('sciem.examen_max_dias', 365))->toDateString()],
             'hora_inicio' => ['required', 'date_format:H:i'],
             'duracion_min' => ['required', 'integer', 'min:15', 'max:480'],
             'ambiente' => ['required', 'string', Rule::exists('ambientes', 'nombre')],
@@ -119,6 +155,7 @@ class ExamenController extends Controller
             'carrera.in' => 'Selecciona una carrera registrada.',
             'ambiente.exists' => 'Selecciona un ambiente registrado.',
             'fecha.after_or_equal' => 'La fecha del examen debe ser igual o posterior a hoy.',
+            'fecha.before_or_equal' => 'La fecha del examen no puede ser más de '.(int) config('sciem.examen_max_dias', 365).' días después de hoy.',
             'hora_inicio.date_format' => 'La hora debe tener el formato HH:MM.',
         ]);
 
@@ -191,10 +228,17 @@ class ExamenController extends Controller
         $servicio = app(ConflictoHorarioService::class);
 
         try {
-            $aviso = $servicio->avisoParaDocente($examen);
-            if ($aviso) {
+            // Aviso fuerte: hay estudiantes que tienen este examen y otro a la vez (se les avisa por correo).
+            $avisoEstudiantes = $servicio->avisoParaDocente($examen);
+            // Aviso suave: otro examen de la misma carrera cae en el mismo horario (aunque aún no compartan estudiantes).
+            $avisoMismoHorario = $servicio->avisoMismoHorario($examen);
+
+            if ($avisoEstudiantes) {
                 $servicio->avisarEstudiantes($examen);
-                $redireccion->with('warning', $aviso);
+            }
+            if ($avisoEstudiantes || $avisoMismoHorario) {
+                $servicio->avisarDocentes($examen);   // correo a los docentes de los exámenes que se cruzan
+                $redireccion->with('warning', trim($avisoEstudiantes.' '.$avisoMismoHorario));
             }
         } catch (\Throwable $e) {
             report($e);   // el aviso nunca debe impedir que el examen se guarde

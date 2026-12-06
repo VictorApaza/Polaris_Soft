@@ -33,11 +33,12 @@ class VerificacionController extends Controller
     {
         $examenes = Examen::with(['materia', 'asignatura'])
             ->deDocente($request->user())
-            ->where('estado', '!=', 'finalizado')
+            ->whereNotIn('estado', ['finalizado', 'cancelado'])   // un examen cancelado tampoco se lista
             ->orderBy('fecha')
             ->orderBy('hora_inicio')
             ->get()
-            ->reject(fn ($e) => $e->ya_paso)   // un examen que ya terminó no se puede verificar
+            // No se listan los que ya terminaron ni los que todavía no abren el control de ingreso.
+            ->reject(fn ($e) => $e->ya_paso || now()->lt($e->ingreso_abre_en))
             ->values();
         $ambientes = Ambiente::orderBy('nombre')->get();
 
@@ -111,6 +112,9 @@ class VerificacionController extends Controller
             $mensaje = 'Este examen ya terminó ('.$examen->fin->format('d/m/Y H:i').'): no se puede verificar ingresos.';
 
             return response()->json(['tipo' => 'examen_pasado', 'mensaje' => $mensaje, 'motivo' => $mensaje], 422);
+        }
+        if ($bloqueo = $this->bloqueoDeExamen($examen)) {
+            return response()->json(['tipo' => $bloqueo[0], 'mensaje' => $bloqueo[1], 'motivo' => $bloqueo[1]], 422);
         }
         $ambienteAsignado = $this->ambienteAsignadoDe($examen);
         $ambienteControl = $request->filled('ambiente_control_id')
@@ -299,6 +303,28 @@ class VerificacionController extends Controller
         ] + $resumen, esIntento: false);
     }
 
+    /**
+     * El servidor no se fía de lo que muestre la pantalla: un examen cancelado, finalizado o que todavía no abre
+     * el control de ingreso no admite verificaciones ni ingresos, aunque la solicitud se envíe directamente.
+     *
+     * @return array{0: string, 1: string}|null  [tipo, mensaje]
+     */
+    private function bloqueoDeExamen(Examen $examen): ?array
+    {
+        if ($examen->estado === 'cancelado') {
+            return ['examen_cancelado', 'Este examen fue cancelado: no se puede verificar ni registrar ingresos.'];
+        }
+        if ($examen->estado === 'finalizado') {
+            return ['examen_finalizado', 'Este examen está finalizado: no se puede verificar ni registrar ingresos.'];
+        }
+        if (now()->lt($examen->ingreso_abre_en)) {
+            return ['examen_no_abierto', 'Todavía no se puede registrar ingresos a este examen: el control abre a las '
+                .$examen->ingreso_abre_en->format('d/m/Y H:i').'.'];
+        }
+
+        return null;
+    }
+
     public function ingreso(Request $request, IngresoService $servicio): JsonResponse
     {
         $data = $request->validate([
@@ -327,6 +353,10 @@ class VerificacionController extends Controller
             $mensaje = 'Este examen ya terminó: no se puede autorizar ingresos.';
 
             return response()->json(['tipo' => 'examen_pasado', 'mensaje' => $mensaje, 'motivo' => $mensaje], 422);
+        }
+
+        if ($bloqueo = $this->bloqueoDeExamen($examen)) {
+            return response()->json(['tipo' => $bloqueo[0], 'mensaje' => $bloqueo[1], 'motivo' => $bloqueo[1]], 422);
         }
 
         $ambienteAsignado = $this->ambienteAsignadoDe($examen);

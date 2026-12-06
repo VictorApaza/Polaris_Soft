@@ -29,6 +29,21 @@
     @enderror
     @error('archivo')<div class="flash err" role="alert">{{ $message }}</div>@enderror
 
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:20px;align-items:center">
+        <input type="search" id="filtro-texto" placeholder="Buscar por nombre, grado o CI" style="flex:1;min-width:220px" aria-label="Buscar docentes">
+        <select id="filtro-cuenta" aria-label="Filtrar por cuenta de acceso">
+            <option value="">Todos los docentes</option>
+            <option value="activo">Con cuenta activa</option>
+            <option value="inactivo">Con cuenta inactiva</option>
+            <option value="sin">Sin cuenta vinculada</option>
+        </select>
+        <select id="filtro-grupos" aria-label="Filtrar por grupos">
+            <option value="">Con o sin grupos</option>
+            <option value="sin">Sin grupos a cargo</option>
+            <option value="con">Con grupos a cargo</option>
+        </select>
+    </div>
+
     <section class="card" style="margin-top:20px">
         <div class="scroll">
             <table>
@@ -39,7 +54,7 @@
                         $payload = $d->only(['nombre', 'apellido', 'grado', 'ci', 'ci_complemento', 'user_id']);
                         $url = route('docentes.update', $d);
                     @endphp
-                    <tr>
+                    <tr data-fila data-grupos="{{ $d->grupos_count }}" data-cuenta="{{ $d->usuario ? $d->usuario->estado : 'sin' }}">
                         <td class="strong">{{ $d->nombre_completo }}</td>
                         <td>{{ $d->grado }}</td>
                         <td class="num">{{ $d->carnet_completo }}</td>
@@ -112,7 +127,12 @@
                     </div>
                 </div>
                 <div class="field">
-                    <label for="d-user">Cuenta de usuario <i>opcional · para que vea solo sus materias</i></label>
+                    <label for="d-correo">Correo del docente <i>opcional · se crea su cuenta y se le envía su contraseña</i></label>
+                    <input id="d-correo" type="email" name="correo" value="{{ old('correo') }}" placeholder="docente@correo.com" maxlength="150">
+                    @error('correo')<p class="err">{{ $message }}</p>@enderror
+                </div>
+                <div class="field">
+                    <label for="d-user">O vincular una cuenta ya existente <i>opcional · para que vea solo sus materias</i></label>
                     <select id="d-user" name="user_id">
                         <option value="">Sin vincular (se busca por nombre y apellido)</option>
                         @foreach ($usuariosDocentes as $u)
@@ -174,5 +194,30 @@
             method: '{{ old('_editing') ? 'PUT' : 'POST' }}',
             title: '{{ old('_editing') ? 'Editar docente' : 'Registrar docente' }}' });
     @endif
+</script>
+@endpush
+
+@push('scripts')
+<script>
+// Buscador y filtros de la tabla de docentes (TC-062).
+(function () {
+    var texto = document.getElementById('filtro-texto');
+    var cuenta = document.getElementById('filtro-cuenta');
+    var grupos = document.getElementById('filtro-grupos');
+    if (!texto || !cuenta || !grupos) return;
+    function aplicar() {
+        var q = texto.value.trim().toLowerCase();
+        document.querySelectorAll('tbody tr[data-fila]').forEach(function (tr) {
+            var n = parseInt(tr.getAttribute('data-grupos') || '0', 10);
+            var okTexto = q === '' || tr.textContent.toLowerCase().indexOf(q) !== -1;
+            var okCuenta = cuenta.value === '' || tr.getAttribute('data-cuenta') === cuenta.value;
+            var okGrupos = grupos.value === '' || (grupos.value === 'sin' && n === 0) || (grupos.value === 'con' && n > 0);
+            tr.hidden = !(okTexto && okCuenta && okGrupos);
+        });
+    }
+    texto.addEventListener('input', aplicar);
+    cuenta.addEventListener('change', aplicar);
+    grupos.addEventListener('change', aplicar);
+})();
 </script>
 @endpush

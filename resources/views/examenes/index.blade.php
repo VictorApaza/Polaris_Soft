@@ -12,6 +12,7 @@
 
     @if (session('status')) <div class="flash" role="status">{{ session('status') }}</div> @endif
     @if (session('warning')) <div class="flash warn" role="alert">{{ session('warning') }}</div> @endif
+    @if (session('error')) <div class="flash err" role="alert">{{ session('error') }}</div> @endif
     @if ($carreras->isEmpty())
         <div class="flash" role="status">
             No hay carreras registradas. Registre al menos un estudiante con carrera o asigne una carrera a una

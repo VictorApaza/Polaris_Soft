@@ -7,6 +7,7 @@ use App\Models\Estudiante;
 use App\Models\Examen;
 use App\Models\Grupo;
 use App\Models\Habilitacion;
+use App\Models\Ingreso;
 use App\Models\MotivoInhabilitacion;
 use App\Models\NormaParticular;
 use Illuminate\Http\Request;
@@ -73,16 +74,34 @@ class HabilitacionController extends Controller
             'estudiante_ids.required_without' => 'Selecciona al menos un estudiante.',
         ]);
 
+        // Un examen finalizado, cancelado o que ya terminó no admite nuevas habilitaciones.
+        if ($examen->cerrado) {
+            return back()->withErrors(['estudiante_ids' => 'No se puede habilitar estudiantes: el examen está finalizado, cancelado o ya terminó.']);
+        }
+
         if ($request->boolean('todos')) {
             $grupoId = $request->filled('grupo_id') ? (int) $request->grupo_id : null;
             $ids = Habilitacion::idsDelGrupo($examen, $grupoId);
-            $resultado = Habilitacion::habilitar($examen, $ids, respetarInhabilitados: true);
+            $respetar = true;
         } else {
-            $resultado = Habilitacion::habilitar($examen, array_map('intval', $request->input('estudiante_ids', [])));
+            $ids = array_map('intval', $request->input('estudiante_ids', []));
+            $respetar = false;
+        }
+
+        // Solo se habilita a estudiantes ACTIVOS: el control de ingreso rechazaría a los demás.
+        $separados = Habilitacion::separarActivos($ids);
+        $resultado = Habilitacion::habilitar($examen, $separados['activos'], $respetar);
+        $noActivos = count($separados['no_activos']);
+
+        if ($noActivos > 0 && count($resultado['habilitados']) === 0 && count($resultado['respetados']) === 0 && ! $resultado['ignorados']) {
+            return back()->withErrors(['estudiante_ids' => $noActivos.' estudiante(s) no están activos y no se pueden habilitar. Actívalos primero en el módulo de estudiantes.']);
         }
 
         $n = count($resultado['habilitados']);
         $mensaje = "{$n} estudiante(s) habilitado(s) para el examen.";
+        if ($noActivos > 0) {
+            $mensaje .= " {$noActivos} no estaban activos y no se habilitaron.";
+        }
         if ($resultado['respetados']) {
             $mensaje .= ' Se respetaron '.count($resultado['respetados']).' inhabilitado(s); para habilitarlos usa el botón "Habilitar" de cada uno.';
         }
@@ -104,6 +123,19 @@ class HabilitacionController extends Controller
         ], [
             'motivo_inhabilitacion_id.required' => 'Selecciona la causa de inhabilitación.',
         ]);
+
+        if ($examen->cerrado) {
+            throw ValidationException::withMessages([
+                'motivo_inhabilitacion_id' => 'No se puede cambiar la habilitación: el examen está finalizado, cancelado o ya terminó.',
+            ]);
+        }
+
+        // Quien ya registró su ingreso no se puede inhabilitar: el registro de ingreso es inmutable.
+        if (Ingreso::where('examen_id', $examen->id)->where('estudiante_id', $estudiante->getKey())->exists()) {
+            throw ValidationException::withMessages([
+                'motivo_inhabilitacion_id' => 'No se puede inhabilitar a un estudiante que ya registró su ingreso a este examen.',
+            ]);
+        }
 
         if (! Habilitacion::idsAsignados($examen, [$estudiante->getKey()])) {
             throw ValidationException::withMessages([
@@ -134,6 +166,13 @@ class HabilitacionController extends Controller
     public function quitar(Request $request, Examen $examen, Estudiante $estudiante)
     {
         $this->autorizarExamen($request, $examen);
+
+        if ($examen->cerrado) {
+            return back()->withErrors(['quitar' => 'No se puede cambiar la habilitación: el examen está finalizado, cancelado o ya terminó.']);
+        }
+        if (Ingreso::where('examen_id', $examen->id)->where('estudiante_id', $estudiante->getKey())->exists()) {
+            return back()->withErrors(['quitar' => 'No se puede quitar la habilitación de un estudiante que ya registró su ingreso.']);
+        }
 
         Habilitacion::where('estudiante_id', $estudiante->getKey())
             ->where('examen_id', $examen->id)

@@ -20,8 +20,8 @@
     @if ($errors->any()) <div class="flash err" role="alert">{{ $errors->first() }}</div> @endif
 
     <form class="toolbar no-print" method="GET" action="{{ route('reportes.cantidades') }}" style="margin-top:16px">
-        <label>Desde <input type="date" name="desde" value="{{ request('desde') }}"></label>
-        <label>Hasta <input type="date" name="hasta" value="{{ request('hasta') }}"></label>
+        <label>Desde <input type="date" name="desde" value="{{ request('desde') }}" max="{{ now()->toDateString() }}"></label>
+        <label>Hasta <input type="date" name="hasta" value="{{ request('hasta') }}" max="{{ now()->toDateString() }}"></label>
         <button class="btn" type="submit">Filtrar</button>
         <a class="btn ghost" href="{{ route('reportes.cantidades') }}">Quitar filtro</a>
     </form>
