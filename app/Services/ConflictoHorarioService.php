@@ -34,6 +34,7 @@ class ConflictoHorarioService
         return Examen::with(['asignatura', 'materia'])
             ->whereDate('fecha', $examen->fecha->format('Y-m-d'))
             ->where('id', '<>', $examen->id)
+            ->where('estado', '<>', 'cancelado')   // un examen cancelado ya no cuenta
             ->get()
             ->filter(fn (Examen $otro) => self::seSolapan($examen, $otro))
             ->values();
@@ -90,6 +91,106 @@ class ConflictoHorarioService
 
         return 'Atención: '.count($conflictos).' estudiante(s) tienen otro examen a la misma hora ('.$nombres.'). '
             .'Se les avisará por el portal y por correo; conviene coordinar el horario con el otro docente.';
+    }
+
+    /** Exámenes de la MISMA carrera que caen en la misma fecha y horario (aunque aún no compartan estudiantes). */
+    public function examenesMismoHorarioDeCarrera(Examen $examen): Collection
+    {
+        return $this->examenesQueSeCruzan($examen)
+            ->filter(fn (Examen $otro) => (string) $otro->carrera === (string) $examen->carrera)
+            ->values();
+    }
+
+    /**
+     * Aviso suave para el docente: hay otro examen de la misma carrera a la misma hora, aunque ningún estudiante
+     * esté todavía inscrito en los dos. (Los que sí comparten estudiantes ya salen en avisoParaDocente.)
+     */
+    public function avisoMismoHorario(Examen $examen): ?string
+    {
+        $yaAvisados = collect($this->estudiantesEnConflicto($examen))->flatten(1)->pluck('id')->unique();
+
+        $otros = $this->examenesMismoHorarioDeCarrera($examen)
+            ->reject(fn (Examen $otro) => $yaAvisados->contains($otro->id));
+
+        if ($otros->isEmpty()) {
+            return null;
+        }
+
+        $lista = $otros->map(fn (Examen $o) => $o->nombre.' ('.$o->hora.')')->implode(', ');
+
+        return 'Aviso: ya hay otro examen de la misma carrera en la misma fecha y hora: '.$lista
+            .'. Coordina el horario con el otro docente para no cruzar a los estudiantes.';
+    }
+
+    /**
+     * Docentes (con cuenta de usuario activa y correo) que dictan la materia de un examen.
+     *
+     * @return \Illuminate\Support\Collection<int, \App\Models\User>
+     */
+    public function docentesDe(Examen $examen): Collection
+    {
+        $materiaIds = collect();
+        if ($examen->materia_id) {
+            $materiaIds->push((int) $examen->materia_id);
+        }
+        $codigo = $examen->asignatura?->codigo;
+        if ($codigo) {
+            $materiaIds = $materiaIds->merge(\App\Models\Materia::where('sigla', $codigo)->pluck('id'));
+        }
+
+        $docenteIds = \App\Models\Grupo::whereIn('materia_id', $materiaIds->unique()->all())
+            ->whereNotNull('docente_id')->pluck('docente_id')->unique();
+
+        $userIds = \App\Models\Docente::whereIn('id', $docenteIds)->whereNotNull('user_id')->pluck('user_id');
+
+        return \App\Models\User::whereIn('id', $userIds)
+            ->where('estado', 'activo')->whereNotNull('email')->where('email', '<>', '')->get();
+    }
+
+    /**
+     * Avisa por correo a los docentes de los exámenes que se cruzan (el del examen guardado y los de los otros).
+     * Nunca lanza errores: un fallo de correo no debe impedir que se guarde el examen.
+     *
+     * @return int cuántos correos se enviaron
+     */
+    public function avisarDocentes(Examen $examen): int
+    {
+        $enviados = 0;
+
+        try {
+            $idsEnConflicto = collect($this->estudiantesEnConflicto($examen))->flatten(1)->pluck('id')
+                ->merge($this->examenesMismoHorarioDeCarrera($examen)->pluck('id'))->unique();
+
+            $otros = $this->examenesQueSeCruzan($examen)->whereIn('id', $idsEnConflicto->all())->values();
+            if ($otros->isEmpty()) {
+                return 0;
+            }
+
+            // Cada docente recibe un solo correo, aunque dicte varios de los exámenes implicados.
+            $destinatarios = [];
+            foreach ($this->docentesDe($examen) as $usuario) {
+                $destinatarios[$usuario->id] = [$usuario, $examen, $otros->all()];
+            }
+            foreach ($otros as $otro) {
+                foreach ($this->docentesDe($otro) as $usuario) {
+                    $destinatarios[$usuario->id] ??= [$usuario, $otro, [$examen]];
+                }
+            }
+
+            foreach ($destinatarios as [$usuario, $suExamen, $cruzados]) {
+                try {
+                    \Illuminate\Support\Facades\Mail::to($usuario->email)
+                        ->send(new \App\Mail\ConflictoDocenteMail($usuario, $suExamen, $cruzados));
+                    $enviados++;
+                } catch (\Throwable $e) {
+                    \Illuminate\Support\Facades\Log::warning('No se pudo avisar al docente del cruce de horario: '.$e->getMessage());
+                }
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Aviso a docentes por cruce de horario: '.$e->getMessage());
+        }
+
+        return $enviados;
     }
 
     /**

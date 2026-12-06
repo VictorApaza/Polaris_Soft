@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Support\Grados;
 use App\Support\Texto;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
@@ -22,8 +23,8 @@ class UsuarioController extends Controller
      * según lo que defina tu universidad.
      */
     private const DOMINIOS_NO_INSTITUCIONALES = [
-        'gmail.com', 'hotmail.com', 'outlook.com', 'yahoo.com',
-        'live.com', 'icloud.com', 'protonmail.com', 'msn.com',
+        // Vacío a propósito: el equipo decidió permitir el correo "normal" del docente (p. ej. Gmail).
+        // Para volver a exigir correo institucional, agrega aquí los dominios no permitidos.
     ];
 
     public function index(Request $request)
@@ -79,6 +80,11 @@ class UsuarioController extends Controller
         $contrasenaNueva = $data['password'] ?? null;
 
         $usuario->update($data);
+
+        // Si cambió su propia contraseña, esta sesión sigue válida (las demás sesiones de esa cuenta se cierran).
+        if ($contrasenaNueva && $usuario->is($request->user())) {
+            $request->session()->put(\App\Http\Middleware\SesionVigente::CLAVE, \App\Http\Middleware\SesionVigente::huella($usuario));
+        }
 
         // Solo se envía correo si el administrador escribió una contraseña nueva.
         if ($contrasenaNueva) {

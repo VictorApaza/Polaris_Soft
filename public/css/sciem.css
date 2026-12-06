@@ -398,3 +398,13 @@ main > .card,main > section.card,main > .stats,main > .toolbar,main > .banner,ma
 .tareas-guia small{color:var(--muted);font-size:12px}
 .tareas-guia .go{margin-left:auto;color:var(--muted)}
 .fila-acciones{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+
+/* TC-245: ninguna pantalla debe ensanchar la página en celular/tablet; lo ancho hace scroll dentro de su tarjeta. */
+main{min-width:0;max-width:100%}
+.card{max-width:100%;overflow-x:auto}
+img,video,canvas,svg{max-width:100%;height:auto}
+@media (max-width:900px){
+    table{min-width:640px}
+    .card form,.card .filtros{flex-wrap:wrap}
+    input,select,textarea{max-width:100%}
+}

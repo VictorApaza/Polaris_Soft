@@ -14,6 +14,15 @@
 
     @include('partials.flash')
 
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:20px;align-items:center">
+        <input type="search" id="filtro-texto" placeholder="Buscar por sigla, nombre, facultad o carrera" style="flex:1;min-width:220px" aria-label="Buscar asignaturas">
+        <select id="filtro-grupos" aria-label="Filtrar por grupos">
+            <option value="">Todas las asignaturas</option>
+            <option value="sin">Sin grupos</option>
+            <option value="con">Con grupos</option>
+        </select>
+    </div>
+
     <section class="card" style="margin-top:20px">
         <div class="scroll">
             <table>
@@ -21,7 +30,7 @@
                 <tbody>
                 @forelse ($materias as $m)
                     @php $url = route('materias.update', $m); @endphp
-                    <tr>
+                    <tr data-fila data-grupos="{{ $m->grupos->count() }}">
                         <td class="strong num">{{ $m->sigla ?: '—' }}</td>
                         <td class="strong">{{ $m->nombre }}</td>
                         <td>{{ $m->facultad ?: 'Sin facultad asignada' }}</td>
@@ -231,5 +240,30 @@
             title: '{{ old('_editing') ? 'Editar materia' : 'Registrar materia' }}' });
         filtrarCarreras();
     @endif
+</script>
+@endpush
+
+@push('scripts')
+<script>
+// Buscador y filtro de la tabla de asignaturas (TC-072): se aplican sobre las filas ya cargadas.
+(function () {
+    var texto = document.getElementById('filtro-texto');
+    var grupos = document.getElementById('filtro-grupos');
+    if (!texto || !grupos) return;
+    function aplicar() {
+        var q = texto.value.trim().toLowerCase();
+        document.querySelectorAll('tbody tr[data-fila]').forEach(function (tr) {
+            var n = parseInt(tr.getAttribute('data-grupos') || '0', 10);
+            var okTexto = q === '' || tr.textContent.toLowerCase().indexOf(q) !== -1;
+            var okGrupos = grupos.value === '' || (grupos.value === 'sin' && n === 0) || (grupos.value === 'con' && n > 0);
+            var visible = okTexto && okGrupos;
+            tr.hidden = !visible;
+            var detalle = tr.nextElementSibling;
+            if (!visible && detalle && detalle.classList.contains('fila-grupos')) detalle.hidden = true;
+        });
+    }
+    texto.addEventListener('input', aplicar);
+    grupos.addEventListener('change', aplicar);
+})();
 </script>
 @endpush

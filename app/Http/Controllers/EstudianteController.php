@@ -128,7 +128,7 @@ class EstudianteController extends Controller
 
         $data['estado'] = strtoupper($data['estado']);
         // El correo institucional siempre se deriva del código universitario; nunca se confía en texto libre.
-        $data['correo_institucional'] = $data['codigo_universitario'].'@universidad.edu';
+        $data['correo_institucional'] = Estudiante::correoPara($data['codigo_universitario']);
 
         return $data;
     }
@@ -244,6 +244,7 @@ class EstudianteController extends Controller
         // --- Validación completa de TODAS las filas antes de guardar nada ---
         $errores = [];
         $codigosEnArchivo = [];
+        $existentes = [];   // codigo => id de estudiantes que ya existen y solo se asignarán a este grupo
 
         foreach ($filas as $i => $fila) {
             $numeroFila = $i + 2; // +2: encabezado (fila 1) + índice base 0
@@ -257,8 +258,16 @@ class EstudianteController extends Controller
                 $errores[] = "Fila {$numeroFila}, columna 'codigo_universitario': debe tener exactamente 9 dígitos.";
             } elseif (isset($codigosEnArchivo[$codigo])) {
                 $errores[] = "Fila {$numeroFila}, columna 'codigo_universitario': el código {$codigo} está repetido en el archivo (fila {$codigosEnArchivo[$codigo]}).";
-            } elseif (Estudiante::where('codigo_universitario', $codigo)->exists()) {
-                $errores[] = "Fila {$numeroFila}, columna 'codigo_universitario': el código {$codigo} ya está registrado en el sistema.";
+            } elseif ($previo = Estudiante::where('codigo_universitario', $codigo)->first()) {
+                // El estudiante ya existe (por ejemplo, de otra materia): no es un error. Se asigna a este grupo,
+                // siempre que el carnet del archivo coincida con el que ya está registrado.
+                $complementoPrevio = strtoupper(trim((string) $previo->ci_complemento));
+                if (trim((string) $previo->documento_identidad) !== $ci || $complementoPrevio !== strtoupper((string) $complemento)) {
+                    $errores[] = "Fila {$numeroFila}, columna 'codigo_universitario': el código {$codigo} ya está registrado con otro carnet de identidad. Revisa los datos del archivo.";
+                } else {
+                    $existentes[$codigo] = (int) $previo->getKey();
+                    $codigosEnArchivo[$codigo] = $numeroFila;
+                }
             } else {
                 $codigosEnArchivo[$codigo] = $numeroFila;
             }
@@ -269,7 +278,7 @@ class EstudianteController extends Controller
 
             if (! preg_match(self::REGEX_CARNET, $ci)) {
                 $errores[] = "Fila {$numeroFila}, columna 'ci': debe ser numérico, entre 5 y 10 dígitos.";
-            } elseif (Estudiante::where('documento_identidad', $ci)->exists()) {
+            } elseif (! isset($existentes[$codigo]) && Estudiante::where('documento_identidad', $ci)->exists()) {
                 $errores[] = "Fila {$numeroFila}, columna 'ci': el CI {$ci} ya está registrado en el sistema.";
             }
 
@@ -287,11 +296,33 @@ class EstudianteController extends Controller
         }
 
         // --- Todo válido: se crean los estudiantes y sus asignaciones ---
-        $creados = DB::transaction(function () use ($filas, $request, $grupo, $facultad, $carrera) {
-            $total = 0;
+        $resumen = DB::transaction(function () use ($filas, $request, $grupo, $facultad, $carrera, $existentes) {
+            $resumen = ['nuevos' => 0, 'asignados' => 0, 'ya_estaban' => 0];
 
             foreach ($filas as $fila) {
                 $codigo = trim((string) $fila['codigo_universitario']);
+
+                // Estudiante que ya existía: no se duplica, solo se asigna a este grupo.
+                if (isset($existentes[$codigo])) {
+                    $yaEnMateria = Asignacion::where('estudiante_id', $existentes[$codigo])
+                        ->where('materia_id', $request->materia_id)->exists();
+
+                    if ($yaEnMateria) {
+                        $resumen['ya_estaban']++;   // ya cursa esta materia (la asignación es única por materia)
+                        continue;
+                    }
+
+                    Asignacion::create([
+                        'estudiante_id' => $existentes[$codigo],
+                        'materia_id' => $request->materia_id,
+                        'grupo_id' => $grupo->id,
+                        'docente_id' => $grupo->docente_id,
+                    ]);
+                    app(InscripcionAsignaturaService::class)->inscribir($existentes[$codigo], (int) $request->materia_id);
+                    $resumen['asignados']++;
+
+                    continue;
+                }
 
                 $estudiante = Estudiante::create([
                     'facultad' => $facultad,
@@ -301,7 +332,7 @@ class EstudianteController extends Controller
                     'documento_identidad' => trim((string) $fila['ci']),
                     'nombres' => Texto::nombrePropio($fila['nombres']),
                     'apellidos' => Texto::nombrePropio($fila['apellidos']),
-                    'correo_institucional' => $codigo.'@universidad.edu',
+                    'correo_institucional' => Estudiante::correoPara($codigo),
                     'estado' => 'ACTIVO',
                 ]);
 
@@ -313,14 +344,21 @@ class EstudianteController extends Controller
                 ]);
                 app(InscripcionAsignaturaService::class)->inscribir((int) $estudiante->getKey(), (int) $request->materia_id);
 
-                $total++;
+                $resumen['nuevos']++;
             }
 
-            return $total;
+            return $resumen;
         });
 
-        return redirect()->route($esDocente ? 'docente.materias' : 'estudiantes.index')
-            ->with('status', "Se importaron {$creados} estudiantes y se asignaron a la materia y grupo seleccionados.");
+        $mensaje = "Importación lista: {$resumen['nuevos']} estudiante(s) nuevo(s)";
+        if ($resumen['asignados']) {
+            $mensaje .= ", {$resumen['asignados']} que ya existían y se asignaron a este grupo";
+        }
+        if ($resumen['ya_estaban']) {
+            $mensaje .= ", {$resumen['ya_estaban']} que ya cursaban esta materia (sin cambios)";
+        }
+
+        return redirect()->route($esDocente ? 'docente.materias' : 'estudiantes.index')->with('status', $mensaje.'.');
     }
 
     /** Lee un CSV subido y lo devuelve como array de filas asociativas (null si no se pudo leer). */

@@ -56,9 +56,7 @@ class AuthController extends Controller
             RateLimiter::hit($key, self::MINUTOS_BLOQUEO * 60);
             AccesoLog::anotar('PERSONAL', $credentials['email'], false, 'NO_EXISTE');
 
-            return back()->withErrors([
-                'email' => 'No existe ninguna cuenta registrada con ese usuario.',
-            ])->onlyInput('email');
+            return $this->credencialesInvalidas($key);
         }
 
         // --- Mensaje específico: cuenta inactiva ---
@@ -66,9 +64,7 @@ class AuthController extends Controller
             RateLimiter::hit($key, self::MINUTOS_BLOQUEO * 60);
             AccesoLog::anotar('PERSONAL', $credentials['email'], false, 'INACTIVO', $usuario->id);
 
-            return back()->withErrors([
-                'email' => 'Esta cuenta está inactiva. Contacte a un administrador.',
-            ])->onlyInput('email');
+            return $this->credencialesInvalidas($key);
         }
 
         // --- Mensaje específico: contraseña incorrecta ---
@@ -76,12 +72,7 @@ class AuthController extends Controller
             RateLimiter::hit($key, self::MINUTOS_BLOQUEO * 60);
             AccesoLog::anotar('PERSONAL', $credentials['email'], false, 'CONTRASENA_INCORRECTA', $usuario->id);
 
-            $restantes = self::MAX_INTENTOS - RateLimiter::attempts($key);
-            $aviso = $restantes > 0
-                ? "Contraseña incorrecta. Le queda(n) {$restantes} intento(s)."
-                : 'Contraseña incorrecta.';
-
-            return back()->withErrors(['password' => $aviso])->onlyInput('email');
+            return $this->credencialesInvalidas($key);
         }
 
         // --- Login correcto ---
@@ -112,6 +103,21 @@ class AuthController extends Controller
     private function claveIntentos(Request $request): string
     {
         return Str::lower($request->input('email')).'|'.$request->ip();
+    }
+
+    /**
+     * Mensaje ÚNICO para correo inexistente, cuenta inactiva o contraseña incorrecta: así nadie puede probar correos
+     * para descubrir cuáles tienen cuenta (TC-003). El motivo real queda solo en el registro de accesos.
+     */
+    private function credencialesInvalidas(string $key)
+    {
+        $restantes = max(0, self::MAX_INTENTOS - RateLimiter::attempts($key));
+        $aviso = 'Correo o contraseña incorrectos. Si su cuenta está inactiva, contacte a un administrador.';
+        if ($restantes > 0) {
+            $aviso .= " Le queda(n) {$restantes} intento(s).";
+        }
+
+        return back()->withErrors(['email' => $aviso])->onlyInput('email');
     }
 
     // conexion para postman

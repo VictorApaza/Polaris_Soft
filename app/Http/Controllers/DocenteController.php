@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\CredencialesUsuario;
 use App\Models\Docente;
 use App\Models\User;
 use App\Support\Grados;
@@ -10,7 +11,11 @@ use App\Support\Plantillas;
 use App\Support\Texto;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class DocenteController extends Controller
 {
@@ -25,7 +30,7 @@ class DocenteController extends Controller
 
     public function index()
     {
-        $docentes = Docente::withCount('grupos')->orderBy('nombre')->get();
+        $docentes = Docente::with('usuario')->withCount('grupos')->orderBy('nombre')->get();
 
         return view('docentes.index', [
             'docentes' => $docentes,
@@ -36,16 +41,79 @@ class DocenteController extends Controller
 
     public function store(Request $request)
     {
-        Docente::create($this->validar($request));
+        $data = $this->validar($request);
+        $correo = $data['correo'] ?? null;
+        unset($data['correo']);
 
-        return back()->with('success', 'Docente registrado correctamente.');
+        // Si escribió su correo (sin elegir una cuenta existente), se vincula o se crea su cuenta de acceso.
+        $aviso = '';
+        if ($correo && empty($data['user_id'])) {
+            [$usuario, $aviso] = $this->cuentaParaCorreo($correo, $data);
+            $data['user_id'] = $usuario->id;
+        }
+
+        Docente::create($data);
+
+        return back()->with('success', 'Docente registrado correctamente.'.$aviso);
     }
 
     public function update(Request $request, Docente $docente)
     {
-        $docente->update($this->validar($request, $docente));
+        $data = $this->validar($request, $docente);
+        $correo = $data['correo'] ?? null;
+        unset($data['correo']);
 
-        return back()->with('success', 'Docente actualizado correctamente.');
+        $aviso = '';
+        if ($correo && empty($data['user_id']) && ! $docente->user_id) {
+            [$usuario, $aviso] = $this->cuentaParaCorreo($correo, $data);
+            $data['user_id'] = $usuario->id;
+        }
+
+        $docente->update($data);
+
+        return back()->with('success', 'Docente actualizado correctamente.'.$aviso);
+    }
+
+    /**
+     * El docente escribe su correo (el normal, no hace falta uno institucional): si ya hay una cuenta de docente con
+     * ese correo se vincula; si no existe, se crea la cuenta y se le envía su contraseña por correo.
+     *
+     * @return array{0: User, 1: string}  la cuenta y un texto para el mensaje de pantalla
+     */
+    private function cuentaParaCorreo(string $correo, array $datos): array
+    {
+        $correo = strtolower(trim($correo));
+        $existente = User::where('email', $correo)->first();
+
+        if ($existente) {
+            if ($existente->rol !== 'docente') {
+                throw ValidationException::withMessages(['correo' => 'Ese correo ya pertenece a una cuenta que no es de docente.']);
+            }
+
+            return [$existente, " Se vinculó con la cuenta existente {$correo}."];
+        }
+
+        $contrasena = Str::random(10);
+        $usuario = User::create([
+            'name' => trim($datos['nombre'].' '.$datos['apellido']),
+            'nombre' => $datos['nombre'],
+            'apellido' => $datos['apellido'],
+            'grado' => $datos['grado'],
+            'email' => $correo,
+            'password' => $contrasena,
+            'rol' => 'docente',
+            'estado' => 'activo',
+        ]);
+
+        try {
+            Mail::to($correo)->send(new CredencialesUsuario($usuario, $contrasena, false));
+
+            return [$usuario, " Se creó su cuenta y se enviaron las credenciales a {$correo}."];
+        } catch (\Throwable $e) {
+            Log::warning('No se pudo enviar las credenciales al docente '.$correo.': '.$e->getMessage());
+
+            return [$usuario, " Se creó su cuenta ({$correo}) pero no se pudo enviar el correo: define su contraseña desde Usuarios."];
+        }
     }
 
     public function destroy(Docente $docente)
@@ -64,7 +132,7 @@ class DocenteController extends Controller
         return Plantillas::csv('plantilla_docentes.csv',
             ['nombres', 'apellidos', 'grado', 'ci', 'ci_complemento', 'correo'],
             [
-                ['María', 'Ramos Quiroga', 'Doctor(a)', '4521367', '', 'maria.ramos@sciem.edu'],
+                ['María', 'Ramos Quiroga', 'Doctor(a)', '4521367', '', 'maria.ramos@ejemplo.com'],
                 ['Luis', 'Fernández Rojas', 'Ingeniero(a)', '5123890', '1A', ''],
             ]);
     }
@@ -94,6 +162,7 @@ class DocenteController extends Controller
         $errores = [];
         $validas = [];
         $cisEnArchivo = [];
+        $correosEnArchivo = [];
 
         foreach ($filas as $i => $fila) {
             $n = $i + 2; // fila 1 = encabezado
@@ -115,12 +184,14 @@ class DocenteController extends Controller
             }
             if (! preg_match(self::REGEX_CARNET, $ci)) {
                 $errores[] = "Fila {$n}, columna 'ci': debe ser numérico, entre 5 y 10 dígitos.";
-            } elseif (isset($cisEnArchivo[$ci])) {
-                $errores[] = "Fila {$n}, columna 'ci': el CI {$ci} está repetido en el archivo (fila {$cisEnArchivo[$ci]}).";
-            } elseif (Docente::where('ci', $ci)->exists()) {
-                $errores[] = "Fila {$n}, columna 'ci': el CI {$ci} ya está registrado en el sistema.";
+            } elseif (isset($cisEnArchivo[$ci.'|'.$complemento])) {
+                $errores[] = "Fila {$n}, columna 'ci': el CI {$ci}".($complemento ? "-{$complemento}" : '')." está repetido en el archivo (fila {$cisEnArchivo[$ci.'|'.$complemento]}).";
+            } elseif (Docente::where('ci', $ci)->where(fn ($q) => $complemento === null
+                ? $q->whereNull('ci_complemento')->orWhere('ci_complemento', '')
+                : $q->where('ci_complemento', $complemento))->exists()) {
+                $errores[] = "Fila {$n}, columna 'ci': el CI {$ci}".($complemento ? "-{$complemento}" : '').' ya está registrado en el sistema.';
             } else {
-                $cisEnArchivo[$ci] = $n;
+                $cisEnArchivo[$ci.'|'.$complemento] = $n;
             }
             if ($complemento !== null && ! preg_match(self::REGEX_COMPLEMENTO, $complemento)) {
                 $errores[] = "Fila {$n}, columna 'ci_complemento': máximo 2 caracteres, letras y/o números.";
@@ -128,15 +199,23 @@ class DocenteController extends Controller
 
             $userId = null;
             if ($correo !== '') {
-                $userId = User::where('email', $correo)->where('rol', 'docente')->value('id');
-                if (! $userId) {
-                    $errores[] = "Fila {$n}, columna 'correo': no existe un usuario docente con el correo {$correo} (déjalo vacío si aún no tiene cuenta).";
+                if (! filter_var($correo, FILTER_VALIDATE_EMAIL)) {
+                    $errores[] = "Fila {$n}, columna 'correo': {$correo} no es un correo válido.";
+                } elseif (isset($correosEnArchivo[$correo])) {
+                    $errores[] = "Fila {$n}, columna 'correo': el correo {$correo} está repetido en el archivo (fila {$correosEnArchivo[$correo]}).";
+                } else {
+                    $correosEnArchivo[$correo] = $n;
+                    $cuenta = User::where('email', $correo)->first();
+                    if ($cuenta && $cuenta->rol !== 'docente') {
+                        $errores[] = "Fila {$n}, columna 'correo': {$correo} ya pertenece a una cuenta que no es de docente.";
+                    }
+                    $userId = $cuenta?->id;   // si no existe, se crea la cuenta al importar
                 }
             }
 
             $validas[] = [
                 'nombre' => $nombre, 'apellido' => $apellido, 'grado' => $grado,
-                'ci' => $ci, 'ci_complemento' => $complemento, 'user_id' => $userId,
+                'ci' => $ci, 'ci_complemento' => $complemento, 'user_id' => $userId, 'correo' => $correo,
             ];
         }
 
@@ -144,13 +223,45 @@ class DocenteController extends Controller
             return back()->withErrors(['importacion' => $errores]);
         }
 
-        DB::transaction(function () use ($validas) {
+        $porAvisar = [];   // cuentas nuevas a las que hay que enviar su contraseña (después de guardar todo)
+
+        DB::transaction(function () use ($validas, &$porAvisar) {
             foreach ($validas as $datos) {
+                $correo = $datos['correo'];
+                unset($datos['correo']);
+
+                if ($correo !== '' && ! $datos['user_id']) {
+                    $contrasena = Str::random(10);
+                    $usuario = User::create([
+                        'name' => trim($datos['nombre'].' '.$datos['apellido']),
+                        'nombre' => $datos['nombre'], 'apellido' => $datos['apellido'], 'grado' => $datos['grado'],
+                        'email' => $correo, 'password' => $contrasena, 'rol' => 'docente', 'estado' => 'activo',
+                    ]);
+                    $datos['user_id'] = $usuario->id;
+                    $porAvisar[] = [$usuario, $contrasena];
+                }
+
                 Docente::create($datos);
             }
         });
 
-        return back()->with('success', 'Se importaron '.count($validas).' docentes correctamente.');
+        $enviados = 0;
+        foreach ($porAvisar as [$usuario, $contrasena]) {
+            try {
+                Mail::to($usuario->email)->send(new CredencialesUsuario($usuario, $contrasena, false));
+                $enviados++;
+            } catch (\Throwable $e) {
+                Log::warning('No se pudo enviar las credenciales al docente '.$usuario->email.': '.$e->getMessage());
+            }
+        }
+
+        $mensaje = 'Se importaron '.count($validas).' docentes correctamente.';
+        if ($porAvisar) {
+            $mensaje .= ' Se crearon '.count($porAvisar).' cuenta(s) de acceso y se enviaron '.$enviados.' correo(s) con las credenciales.'
+                .($enviados < count($porAvisar) ? ' Los que no recibieron correo pueden pedir su contraseña desde "¿Olvidó su contraseña?".' : '');
+        }
+
+        return back()->with('success', $mensaje);
     }
 
     /** "lic", "Ing." o "doctor" -> el valor oficial de Grados::OPCIONES (null si no se reconoce). */
@@ -191,9 +302,23 @@ class DocenteController extends Controller
             'grado' => ['required', Rule::in(array_keys(Grados::OPCIONES))],
             'ci' => [
                 'required', 'regex:'.self::REGEX_CARNET,
-                Rule::unique('docentes', 'ci')->ignore($actual?->id),
+                // Dos personas pueden tener el mismo número de CI con complementos distintos (TC-051 / TC-058):
+                // solo es duplicado si coinciden el número Y el complemento.
+                function ($atributo, $valor, $fallar) use ($request, $actual) {
+                    $complemento = $request->input('ci_complemento');
+                    $existe = Docente::where('ci', $valor)
+                        ->where(fn ($q) => $complemento === null
+                            ? $q->whereNull('ci_complemento')->orWhere('ci_complemento', '')
+                            : $q->where('ci_complemento', $complemento))
+                        ->when($actual, fn ($q) => $q->where('id', '<>', $actual->id))
+                        ->exists();
+                    if ($existe) {
+                        $fallar('Ya existe un docente con ese CI y complemento.');
+                    }
+                },
             ],
             'ci_complemento' => ['nullable', 'regex:'.self::REGEX_COMPLEMENTO],
+            'correo' => ['nullable', 'email', 'max:150'],
             'user_id' => ['nullable', Rule::exists('users', 'id')->where('rol', 'docente')],
         ], [
             'nombre.regex' => 'El nombre solo puede contener letras.',

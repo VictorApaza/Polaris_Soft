@@ -18,6 +18,14 @@ class Estudiante extends Model
 
     protected $hidden = ['password'];
 
+    /** Todos los estudiantes usan su correo de la universidad: <código universitario>@est.umss.edu (y solo ese). */
+    public const DOMINIO_CORREO = 'est.umss.edu';
+
+    public static function correoPara(string $codigoUniversitario): string
+    {
+        return trim($codigoUniversitario).'@'.self::DOMINIO_CORREO;
+    }
+
     public const FOTO_ESTADOS = [
         'SIN_FOTO' => 'Sin foto',
         'PENDIENTE' => 'Pendiente de revisión',

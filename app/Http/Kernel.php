@@ -35,6 +35,10 @@ class Kernel extends HttpKernel
             \Illuminate\Session\Middleware\StartSession::class,
             \Illuminate\View\Middleware\ShareErrorsFromSession::class,
             \App\Http\Middleware\VerifyCsrfToken::class,
+            // Si cambia la contraseña de una cuenta, sus otras sesiones abiertas se cierran (TC-012).
+            \App\Http\Middleware\SesionVigente::class,
+            // Si desactivan la cuenta con la sesión abierta, se la cierra en la siguiente solicitud (TC-023).
+            \App\Http\Middleware\UsuarioActivo::class,
             \Illuminate\Routing\Middleware\SubstituteBindings::class,
             \App\Http\Middleware\RegistrarOperacion::class,
         ],

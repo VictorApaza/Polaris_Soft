@@ -38,9 +38,13 @@ class ReporteController extends Controller
     public function cantidades(Request $request)
     {
         $request->validate([
-            'desde' => ['nullable', 'date'],
-            'hasta' => ['nullable', 'date', 'after_or_equal:desde'],
+            'desde' => ['nullable', 'date', 'before_or_equal:today'],
+            'hasta' => ['nullable', 'date', 'after_or_equal:desde', 'before_or_equal:today'],
             'formato' => ['nullable', 'in:pdf,xlsx'],
+        ], [
+            'desde.before_or_equal' => 'La fecha inicial no puede ser una fecha futura.',
+            'hasta.before_or_equal' => 'La fecha final no puede ser una fecha futura.',
+            'hasta.after_or_equal' => 'La fecha final debe ser igual o posterior a la inicial.',
         ]);
 
         $examenes = Examen::with(['asignatura', 'materia'])

@@ -16,7 +16,7 @@ class Examen extends Model
 
     protected $casts = ['fecha' => 'date'];
 
-    public const ESTADOS = ['programado' => 'Programado', 'abierto' => 'Abierto', 'finalizado' => 'Finalizado'];
+    public const ESTADOS = ['programado' => 'Programado', 'abierto' => 'Abierto', 'finalizado' => 'Finalizado', 'cancelado' => 'Cancelado'];
 
     public function materia()
     {
@@ -69,6 +69,41 @@ class Examen extends Model
     public function getYaPasoAttribute(): bool
     {
         return now()->greaterThan($this->fin);
+    }
+
+    /** ¿El examen ya no admite habilitar, inhabilitar ni registrar ingresos? (finalizado, cancelado o ya terminó) */
+    public function getCerradoAttribute(): bool
+    {
+        return in_array($this->estado, ['finalizado', 'cancelado'], true) || $this->ya_paso;
+    }
+
+    /** Desde cuándo se puede verificar y registrar ingresos (minutos antes del inicio, configurable). */
+    public function getIngresoAbreEnAttribute(): \Carbon\Carbon
+    {
+        return $this->inicio->copy()->subMinutes((int) config('sciem.ingreso_abre_minutos', 60));
+    }
+
+    /**
+     * Pasa a "finalizado" los exámenes programados o abiertos cuya hora de fin ya pasó (el estado no cambiaba solo).
+     * Se llama al abrir la lista de exámenes y cada 10 minutos desde el programador de tareas.
+     *
+     * @return int cuántos exámenes se actualizaron
+     */
+    public static function actualizarVencidos(): int
+    {
+        $actualizados = 0;
+
+        static::whereIn('estado', ['programado', 'abierto'])
+            ->whereDate('fecha', '<=', now()->toDateString())
+            ->get()
+            ->each(function (Examen $examen) use (&$actualizados) {
+                if ($examen->ya_paso) {
+                    $examen->update(['estado' => 'finalizado']);
+                    $actualizados++;
+                }
+            });
+
+        return $actualizados;
     }
 
     public function getHoraAttribute(): string

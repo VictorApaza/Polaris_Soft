@@ -18,6 +18,17 @@ return [
     'foto_limite_horas' => (int) env('SCIEM_FOTO_LIMITE_HORAS', 48),
 
     /* Peso máximo de la foto en KB. */
+    /*
+     | Control de ingreso: cuántos minutos ANTES del inicio del examen se permite verificar y registrar ingresos.
+     | Antes de esa hora el servidor rechaza la verificación (aunque se envíe la solicitud directamente).
+     */
+    'ingreso_abre_minutos' => (int) env('SCIEM_INGRESO_ABRE_MINUTOS', 60),
+
+    /*
+     | Programación de exámenes: máximo de días hacia adelante que se puede programar un examen (365 = un año).
+     */
+    'examen_max_dias' => (int) env('SCIEM_EXAMEN_MAX_DIAS', 365),
+
     'foto_max_kb' => (int) env('SCIEM_FOTO_MAX_KB', 2048),
 
     /*

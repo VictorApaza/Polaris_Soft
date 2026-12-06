@@ -42,6 +42,14 @@ php artisan migrate --force
 if [ "$ENTORNO" != "produccion" ]; then
     # Datos de ejemplo solo en pruebas (no borra nada: usa firstOrCreate / updateOrCreate).
     php artisan db:seed --force
+else
+    # Producción: solo el catálogo de causas de inhabilitación y el administrador inicial
+    # (ADMIN_EMAIL / ADMIN_PASSWORD del .env). Es seguro repetirlo. NO crea cuentas de prueba.
+    php artisan db:seed --class=ProduccionSeeder --force
+
+    if grep -q '^MAIL_MAILER=log' .env; then
+        echo "AVISO: MAIL_MAILER=log. Los correos (QR, credenciales, avisos) NO se enviarán. Configura MAIL_* en el .env."
+    fi
 fi
 
 # Permisos de escritura
