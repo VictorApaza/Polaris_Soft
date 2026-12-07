@@ -30,7 +30,7 @@
                 <tbody>
                 @forelse ($materias as $m)
                     @php $url = route('materias.update', $m); @endphp
-                    <tr data-fila data-grupos="{{ $m->grupos->count() }}">
+                    <tr data-fila data-n-grupos="{{ $m->grupos->count() }}">
                         <td class="strong num">{{ $m->sigla ?: '—' }}</td>
                         <td class="strong">{{ $m->nombre }}</td>
                         <td>{{ $m->facultad ?: 'Sin facultad asignada' }}</td>
@@ -253,7 +253,7 @@
     function aplicar() {
         var q = texto.value.trim().toLowerCase();
         document.querySelectorAll('tbody tr[data-fila]').forEach(function (tr) {
-            var n = parseInt(tr.getAttribute('data-grupos') || '0', 10);
+            var n = parseInt(tr.getAttribute('data-n-grupos') || '0', 10);
             var okTexto = q === '' || tr.textContent.toLowerCase().indexOf(q) !== -1;
             var okGrupos = grupos.value === '' || (grupos.value === 'sin' && n === 0) || (grupos.value === 'con' && n > 0);
             var visible = okTexto && okGrupos;
