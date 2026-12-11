@@ -3,11 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Examen;
+use App\Models\IntentoIngreso;
 use App\Models\TransparenciaIngreso;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 /** RQ12: consulta de los intentos de ingreso rechazados de un examen (insumo del reporte RQ19). */
 class IntentoIngresoController extends Controller
@@ -65,5 +67,38 @@ class IntentoIngresoController extends Controller
             'por_motivo' => $porMotivo,
             'intentos' => $filas,
         ]);
+    }
+
+    /** Muestra la foto que se agregó a un intento de ingreso. */
+    public function evidencia(Request $request, IntentoIngreso $intento)
+    {
+        $examen = Examen::find($intento->examen_id);
+        abort_unless($examen && $examen->permiteA($request->user()), 403);
+        abort_unless($intento->evidencia_path && Storage::disk('local')->exists($intento->evidencia_path), 404);
+
+        return Storage::disk('local')->response($intento->evidencia_path, null, ['Cache-Control' => 'private, max-age=3600']);
+    }
+
+    /** Agrega (o reemplaza) una foto de prueba a un intento de ingreso (quien intentó entrar, su documento, etc.). */
+    public function agregarEvidencia(Request $request, IntentoIngreso $intento)
+    {
+        $examen = Examen::find($intento->examen_id);
+        abort_unless($examen && $examen->permiteA($request->user()), 403);
+
+        $request->validate([
+            'evidencia' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+        ], [
+            'evidencia.required' => 'Elige o toma la foto.',
+            'evidencia.image' => 'La prueba debe ser una foto (JPG, PNG o WEBP).',
+            'evidencia.max' => 'La foto de prueba pesa demasiado (máximo 4 MB).',
+        ]);
+
+        $anterior = $intento->evidencia_path;
+        $intento->update(['evidencia_path' => $request->file('evidencia')->store('intentos', 'local')]);
+        if ($anterior) {
+            Storage::disk('local')->delete($anterior);
+        }
+
+        return back()->with('status', 'Foto agregada al intento de ingreso.');
     }
 }

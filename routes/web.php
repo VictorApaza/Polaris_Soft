@@ -8,6 +8,9 @@ use App\Http\Controllers\BuscadorEstudiantesController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ControlEnVivoController;
 use App\Http\Controllers\DocenteController;
+use App\Http\Controllers\DocenteEstudiantesController;
+use App\Http\Controllers\ExamenAulaController;
+use App\Http\Controllers\LiveController;
 use App\Http\Controllers\DocenteExamenController;
 use App\Http\Controllers\DocenteMateriaController;
 use App\Http\Controllers\EstudianteController;
@@ -131,10 +134,24 @@ Route::middleware(['auth', 'role:docente'])->group(function () {
         ->parameters(['examenes' => 'examen'])
         ->except(['create', 'show', 'edit']);
     Route::get('/docente/materias', [DocenteMateriaController::class, 'index'])->name('docente.materias');
+    // «Mis estudiantes»: lista de los estudiantes de sus grupos (con buscador, filtros y orden por apellido).
+    Route::get('/docente/estudiantes', [DocenteEstudiantesController::class, 'index'])->name('docente.estudiantes');
+    // Cambiar el aula del examen (antes o durante el examen) avisando a los estudiantes.
+    Route::post('/examenes/{examen}/cambiar-ambiente', [ExamenController::class, 'cambiarAmbiente'])->name('examenes.cambiar-ambiente');
+    // Dividir los estudiantes de un examen en grupos de distintas aulas.
+    Route::get('/examenes/{examen}/aulas', [ExamenAulaController::class, 'index'])->name('examenes.aulas');
+    Route::post('/examenes/{examen}/aulas', [ExamenAulaController::class, 'dividir'])->name('examenes.aulas.dividir');
+    Route::post('/examenes/{examen}/aulas/mover', [ExamenAulaController::class, 'mover'])->name('examenes.aulas.mover');
+    Route::delete('/examenes/{examen}/aulas', [ExamenAulaController::class, 'deshacer'])->name('examenes.aulas.deshacer');
     // TIS 23/11: el docente asigna personal de control como auxiliar de su examen.
     Route::get('/examenes/{examen}/auxiliares', [ExamenAuxiliarController::class, 'index'])->name('examenes.auxiliares');
     Route::post('/examenes/{examen}/auxiliares', [ExamenAuxiliarController::class, 'store'])->name('examenes.auxiliares.store');
     Route::delete('/examenes/{examen}/auxiliares/{usuario}', [ExamenAuxiliarController::class, 'destroy'])->name('examenes.auxiliares.destroy');
+});
+
+// --- Edición en concurrencia: huella barata de los datos de una pantalla (la consulta live.js cada pocos segundos) ---
+Route::middleware(['auth', 'role:administrador,control,docente'])->group(function () {
+    Route::get('/live/huella', [LiveController::class, 'huella'])->name('live.huella');
 });
 
 // --- Personal de control ---
@@ -211,6 +228,10 @@ Route::middleware(['auth', 'role:administrador,docente,control'])->group(functio
     // Reportar una incidencia desde la puerta (foto no coincide, suplantación, trampa…)
     Route::post('/incidencias', [IncidenciaController::class, 'store'])->name('incidencias.store');
     // Foto de prueba o del suplantador guardada en una incidencia ($cual = evidencia | suplantador)
+    // Agregar la foto de prueba después de registrada la incidencia o el intento de ingreso
+    Route::post('/incidencias/{incidencia}/evidencia', [IncidenciaController::class, 'agregarEvidencia'])->name('incidencias.evidencia.store');
+    Route::get('/intentos-ingreso/{intento}/evidencia', [IntentoIngresoController::class, 'evidencia'])->name('intentos.evidencia');
+    Route::post('/intentos-ingreso/{intento}/evidencia', [IntentoIngresoController::class, 'agregarEvidencia'])->name('intentos.evidencia.store');
     Route::get('/incidencias/{incidencia}/archivo/{cual}', [IncidenciaController::class, 'archivo'])->whereIn('cual', ['evidencia', 'suplantador'])->name('incidencias.archivo');
 });
 

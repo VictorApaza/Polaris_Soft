@@ -186,7 +186,10 @@ class EstudiantePortalController extends Controller
             ->whereIn('examen_id', $examenes->pluck('id'))
             ->pluck('fecha_hora_ingreso', 'examen_id');
 
-        $tarjetas = $examenes->map(function ($x) use ($portal, $habilitaciones, $ingresos) {
+        $aulas = app(\App\Services\AulaExamenService::class);
+        $cambios = app(\App\Services\CambioAmbienteService::class);
+
+        $tarjetas = $examenes->map(function ($x) use ($portal, $habilitaciones, $ingresos, $aulas, $cambios, $estudiante) {
             $h = $habilitaciones->get($x->id);
 
             return [
@@ -197,6 +200,10 @@ class EstudiantePortalController extends Controller
                 'motivo' => $h?->motivo?->descripcion,
                 'observacion' => $h?->observacion,
                 'ingreso' => $ingresos->get($x->id),
+                // Aula que le toca a este estudiante (la del reparto si el docente dividió el examen) y avisos de cambio de aula.
+                'aula' => $aulas->nombreDeAula($x, $estudiante),
+                'cambios_aula' => $cambios->recientes($x),
+                'habilitado_durante' => (bool) $h?->durante_examen,
             ];
         });
 

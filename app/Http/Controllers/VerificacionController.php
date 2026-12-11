@@ -13,6 +13,7 @@ use App\Models\IntentoIngreso;
 use App\Models\NormaParticular;
 use App\Models\TransparenciaIngreso;
 use App\Models\Verificacion;
+use App\Services\AulaExamenService;
 use App\Services\ExamenNoCorrespondeService;
 use App\Services\IngresoService;
 use App\Services\QrEstudianteService;
@@ -25,7 +26,7 @@ use Illuminate\Validation\Rule;
 class VerificacionController extends Controller
 {
     /** RQ12: detecta y describe el ingreso a un examen que no le corresponde al estudiante. */
-    public function __construct(private ExamenNoCorrespondeService $noCorresponde)
+    public function __construct(private ExamenNoCorrespondeService $noCorresponde, private AulaExamenService $aulas)
     {
     }
 
@@ -116,13 +117,9 @@ class VerificacionController extends Controller
         if ($bloqueo = $this->bloqueoDeExamen($examen)) {
             return response()->json(['tipo' => $bloqueo[0], 'mensaje' => $bloqueo[1], 'motivo' => $bloqueo[1]], 422);
         }
-        $ambienteAsignado = $this->ambienteAsignadoDe($examen);
-        $ambienteControl = $request->filled('ambiente_control_id')
+        $ambienteElegido = $request->filled('ambiente_control_id')
             ? Ambiente::findOrFail((int) $data['ambiente_control_id'])
-            : $ambienteAsignado;
-        $ambienteCoincide = $ambienteAsignado && $ambienteControl
-            ? $ambienteAsignado->is($ambienteControl)
-            : false;
+            : null;
         $tipoBitacora = self::TIPO_BITACORA[$metodo];
 
         // ---- 1) Identificar al estudiante según el método ----
@@ -150,6 +147,14 @@ class VerificacionController extends Controller
             $estudiante = $qr->validarToken($data['token_qr']);
             $msgNoExiste = 'Código QR no válido o alterado.';
         }
+
+        // Aula que le corresponde a ESTE estudiante: la que le tocó si el docente dividió el examen en aulas; si no, la del examen.
+        $ambienteAsignado = $estudiante ? $this->aulas->ambienteDe($examen, $estudiante) : $this->ambienteAsignadoDe($examen);
+        $ambienteControl = $ambienteElegido ?? $ambienteAsignado;
+        $ambienteCoincide = $ambienteAsignado && $ambienteControl
+            ? $ambienteAsignado->is($ambienteControl)
+            : false;
+        $aulaNombre = $ambienteAsignado?->nombre ?? (string) $examen->ambiente;
 
         // Cierra la verificación: la deja en la bitácora (y como intento si fue negativa) y arma la respuesta JSON.
         $ambienteId = $ambienteControl?->id ?? $this->ambienteIdDe($examen);
@@ -203,7 +208,7 @@ class VerificacionController extends Controller
                 'motivo' => $expulsion->motivo,
                 'fecha_hora' => $expulsion->fecha_hora->toIso8601String(),
                 'fecha_hora_local' => $expulsion->fecha_hora_local,
-                'ambiente' => $examen->ambiente,
+                'ambiente' => $aulaNombre,
                 'hora_intento' => now()->toIso8601String(),
                 'alerta' => true,
             ] + $resumen, esIntento: false);
@@ -259,7 +264,7 @@ class VerificacionController extends Controller
 
                 return $cerrar(ExamenNoCorrespondeService::MOTIVO, 'no_corresponde', ExamenNoCorrespondeService::MENSAJE, 422, $estudiante, [
                     'motivo' => ExamenNoCorrespondeService::MENSAJE,
-                    'ambiente' => $examen->ambiente,
+                    'ambiente' => $aulaNombre,
                     'hora_intento' => now()->toIso8601String(),
                     'alerta' => true,
                 ] + $this->noCorresponde->datosDeAlerta($examen, $estudiante) + $resumen, esIntento: false);
@@ -284,16 +289,16 @@ class VerificacionController extends Controller
                 : 'El estudiante no tiene foto registrada. No puede ingresar hasta subir una foto válida.';
             $this->registrarIntentoRechazado($request, $examen, $estudiante, $metodo, 'SIN_FOTO_VALIDA', $ambienteControl);
 
-            return $cerrar('SIN_FOTO', 'sin_foto', $mensaje, 422, $estudiante, ['motivo' => $mensaje, 'ambiente' => $examen->ambiente, 'alerta' => true] + $resumen, esIntento: false);
+            return $cerrar('SIN_FOTO', 'sin_foto', $mensaje, 422, $estudiante, ['motivo' => $mensaje, 'ambiente' => $aulaNombre, 'alerta' => true] + $resumen, esIntento: false);
         }
 
         return $cerrar('HABILITADO', 'habilitado', 'Estudiante habilitado para este examen.', 200, $estudiante, [
             'codigo' => $estudiante->codigo_universitario,
             'id_habilitacion' => $habilitacion->id,
-            'ambiente' => $examen->ambiente,
+            'ambiente' => $aulaNombre,
             'ambiente_coincide' => $ambienteCoincide,
             'ambiente_control' => $this->datosDeAmbiente($ambienteControl),
-            'ambiente_asignado' => $this->datosDeAmbiente($ambienteAsignado, (string) $examen->ambiente),
+            'ambiente_asignado' => $this->datosDeAmbiente($ambienteAsignado, $aulaNombre),
             // Normas del examen (generales) y norma particular de este estudiante, para que el control las vea al verificar.
             'normas' => [
                 'admision' => $examen->normas_admision ?: null,
@@ -359,16 +364,19 @@ class VerificacionController extends Controller
             return response()->json(['tipo' => $bloqueo[0], 'mensaje' => $bloqueo[1], 'motivo' => $bloqueo[1]], 422);
         }
 
-        $ambienteAsignado = $this->ambienteAsignadoDe($examen);
+        $ambienteAsignado = $this->aulas->ambienteDe($examen, $estudiante);
         $ambienteControl = $request->filled('ambiente_control_id')
             ? Ambiente::findOrFail((int) $data['ambiente_control_id'])
             : $ambienteAsignado;
         if ($request->filled('ambiente_control_id')
             && (! $ambienteAsignado || ! $ambienteControl || ! $ambienteAsignado->is($ambienteControl))) {
+            // Intentó entrar a un aula que no es la suya: queda en los reportes como intento rechazado.
+            $this->registrarIntentoRechazado($request, $examen, $estudiante, $data['metodo'] ?? 'CODIGO_UNIV', 'AMBIENTE_INCORRECTO', $ambienteControl);
+
             return response()->json([
                 'tipo' => 'ambiente_incorrecto',
                 'mensaje' => 'AMBIENTE INCORRECTO. El estudiante debe dirigirse al ambiente asignado.',
-                'ambiente_asignado' => $this->datosDeAmbiente($ambienteAsignado, (string) $examen->ambiente),
+                'ambiente_asignado' => $this->datosDeAmbiente($ambienteAsignado, (string) ($ambienteAsignado?->nombre ?? $examen->ambiente)),
             ], 422);
         }
 

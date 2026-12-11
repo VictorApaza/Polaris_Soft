@@ -37,6 +37,14 @@
             <option value="inactivo">Con cuenta inactiva</option>
             <option value="sin">Sin cuenta vinculada</option>
         </select>
+        <select id="filtro-facultad" aria-label="Filtrar por facultad">
+            <option value="">Todas las facultades</option>
+            @foreach ($facultades as $f)<option value="{{ $f }}">{{ $f }}</option>@endforeach
+        </select>
+        <select id="filtro-carrera" aria-label="Filtrar por carrera en la que dan clases">
+            <option value="">Todas las carreras</option>
+            @foreach ($carreras as $c)<option value="{{ $c }}">{{ $c }}</option>@endforeach
+        </select>
         <select id="filtro-grupos" aria-label="Filtrar por grupos">
             <option value="">Con o sin grupos</option>
             <option value="sin">Sin grupos a cargo</option>
@@ -47,17 +55,22 @@
     <section class="card" style="margin-top:20px">
         <div class="scroll">
             <table>
-                <thead><tr><th>Nombre completo</th><th>Grado</th><th>CI</th><th>Grupos a cargo</th><th class="t-right">Acciones</th></tr></thead>
+                <thead><tr><th>Nombre completo</th><th>Grado</th><th>CI</th><th>Facultad</th><th>Carrera en la que da clases</th><th>Grupos a cargo</th><th class="t-right">Acciones</th></tr></thead>
                 <tbody>
                 @forelse ($docentes as $d)
                     @php
                         $payload = $d->only(['nombre', 'apellido', 'grado', 'ci', 'ci_complemento', 'user_id']);
                         $url = route('docentes.update', $d);
                     @endphp
-                    <tr data-fila data-grupos="{{ $d->grupos_count }}" data-cuenta="{{ $d->usuario ? $d->usuario->estado : 'sin' }}">
+                    @php $ens = $ensenanza[$d->id] ?? ['facultades' => [], 'carreras' => []]; @endphp
+                    <tr data-fila data-grupos="{{ $d->grupos_count }}" data-cuenta="{{ $d->usuario ? $d->usuario->estado : 'sin' }}"
+                        data-texto="{{ mb_strtolower($d->nombre_completo.' '.$d->grado.' '.$d->carnet_completo.' '.$d->ci) }}"
+                        data-facultades="{{ json_encode($ens['facultades'], JSON_UNESCAPED_UNICODE) }}" data-carreras="{{ json_encode($ens['carreras'], JSON_UNESCAPED_UNICODE) }}">
                         <td class="strong">{{ $d->nombre_completo }}</td>
                         <td>{{ $d->grado }}</td>
                         <td class="num">{{ $d->carnet_completo }}</td>
+                        <td>{{ $ens['facultades'] ? implode(', ', $ens['facultades']) : '—' }}</td>
+                        <td>{{ $ens['carreras'] ? implode(', ', $ens['carreras']) : '—' }}</td>
                         <td class="num">{{ $d->grupos_count }}</td>
                         <td>
                             <div class="actions">
@@ -72,7 +85,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="empty">Aún no hay docentes registrados.</td></tr>
+                    <tr><td colspan="7" class="empty">Aún no hay docentes registrados.</td></tr>
                 @endforelse
                 </tbody>
             </table>
@@ -204,20 +217,26 @@
     var texto = document.getElementById('filtro-texto');
     var cuenta = document.getElementById('filtro-cuenta');
     var grupos = document.getElementById('filtro-grupos');
+    var facultad = document.getElementById('filtro-facultad');
+    var carrera = document.getElementById('filtro-carrera');
     if (!texto || !cuenta || !grupos) return;
     function aplicar() {
         var q = texto.value.trim().toLowerCase();
         document.querySelectorAll('tbody tr[data-fila]').forEach(function (tr) {
             var n = parseInt(tr.getAttribute('data-grupos') || '0', 10);
-            var okTexto = q === '' || tr.textContent.toLowerCase().indexOf(q) !== -1;
+            var okTexto = q === '' || (tr.getAttribute('data-texto') || '').indexOf(q) !== -1;
+            var okFacultad = facultad.value === '' || JSON.parse(tr.getAttribute('data-facultades') || '[]').indexOf(facultad.value) !== -1;
+            var okCarrera = carrera.value === '' || JSON.parse(tr.getAttribute('data-carreras') || '[]').indexOf(carrera.value) !== -1;
             var okCuenta = cuenta.value === '' || tr.getAttribute('data-cuenta') === cuenta.value;
             var okGrupos = grupos.value === '' || (grupos.value === 'sin' && n === 0) || (grupos.value === 'con' && n > 0);
-            tr.hidden = !(okTexto && okCuenta && okGrupos);
+            tr.hidden = !(okTexto && okCuenta && okGrupos && okFacultad && okCarrera);
         });
     }
     texto.addEventListener('input', aplicar);
     cuenta.addEventListener('change', aplicar);
     grupos.addEventListener('change', aplicar);
+    facultad.addEventListener('change', aplicar);
+    carrera.addEventListener('change', aplicar);
 })();
 </script>
 @endpush

@@ -13,7 +13,10 @@ class Habilitacion extends Model
 
     protected $fillable = [
         'estudiante_id', 'examen_id', 'estado', 'motivo_inhabilitacion_id', 'observacion',
+        'motivo_habilitacion', 'habilitado_por', 'habilitado_at', 'durante_examen',
     ];
+
+    protected $casts = ['habilitado_at' => 'datetime', 'durante_examen' => 'boolean'];
 
     public function getIdAttribute()
     {
@@ -97,7 +100,7 @@ class Habilitacion extends Model
      * - Con $respetarInhabilitados, no pisa a quienes ya fueron inhabilitados a propósito.
      * Devuelve ['habilitados' => [...], 'ignorados' => [...], 'respetados' => [...]].
      */
-    public static function habilitar(Examen $examen, array $ids, bool $respetarInhabilitados = false): array
+    public static function habilitar(Examen $examen, array $ids, bool $respetarInhabilitados = false, ?array $durante = null): array
     {
         $validos = static::idsAsignados($examen, $ids);
         $ignorados = array_values(array_diff($ids, $validos));
@@ -111,12 +114,25 @@ class Habilitacion extends Model
             $validos = array_values(array_diff($validos, $respetados));
         }
 
-        DB::transaction(function () use ($validos, $examen) {
+        DB::transaction(function () use ($validos, $examen, $durante) {
             foreach ($validos as $estudianteId) {
-                static::updateOrCreate(
-                    ['estudiante_id' => $estudianteId, 'examen_id' => $examen->id],
-                    ['estado' => 'habilitado', 'motivo_inhabilitacion_id' => null, 'observacion' => null]
-                );
+                $valores = ['estado' => 'habilitado', 'motivo_inhabilitacion_id' => null, 'observacion' => null];
+
+                // Habilitado con el examen ya empezado: queda el motivo, quién lo hizo y cuándo (aparece en los reportes).
+                // Quien ya estaba habilitado no se toca: su motivo original no se pisa.
+                if ($durante) {
+                    $previa = static::where('estudiante_id', $estudianteId)->where('examen_id', $examen->id)->first();
+                    if (! $previa || $previa->estado !== 'habilitado') {
+                        $valores += [
+                            'motivo_habilitacion' => $durante['motivo'],
+                            'habilitado_por' => $durante['usuario_id'] ?? null,
+                            'habilitado_at' => now(),
+                            'durante_examen' => true,
+                        ];
+                    }
+                }
+
+                static::updateOrCreate(['estudiante_id' => $estudianteId, 'examen_id' => $examen->id], $valores);
             }
         });
 

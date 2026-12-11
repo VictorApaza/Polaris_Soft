@@ -133,11 +133,19 @@
 
             @if ($t['abierto'])
                 <div class="meta">
-                    <div class="aula"><small>Aula / ambiente</small><b>{{ $x->ambiente ?: 'Por confirmar' }}</b></div>
+                    <div class="aula"><small>Aula / ambiente</small><b>{{ $t['aula'] ?: 'Por confirmar' }}</b></div>
                     <div><small>Fecha</small><b>{{ $x->inicio->translatedFormat('d/m/Y') }}</b></div>
                     <div><small>Hora</small><b>{{ $x->hora }}</b></div>
                     <div><small>Duración</small><b>{{ $x->duracion_min ?: '—' }} min</b></div>
                 </div>
+
+                @foreach ($t['cambios_aula'] as $c)
+                    <div class="aviso warn" role="alert">
+                        <b>Cambió el aula de este examen</b> ({{ $c->created_at->timezone(config('sciem.zona_horaria'))->format('d/m/Y H:i') }}):
+                        {{ $c->ambiente_anterior ? $c->ambiente_anterior.' → ' : '' }}<b>{{ $c->ambiente_nuevo }}</b>.
+                        {{ $c->motivo ? 'Motivo: '.$c->motivo : '' }}
+                    </div>
+                @endforeach
 
                 @if ($t['estado'] === 'inhabilitado')
                     <div class="aviso err"><b>Estás inhabilitado para este examen.</b>

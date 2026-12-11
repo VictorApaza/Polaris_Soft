@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Asignacion;
 use App\Models\Estudiante;
 use App\Models\Examen;
+use App\Models\ExamenAulaEstudiante;
 use App\Models\Grupo;
 use App\Models\Habilitacion;
 use App\Models\Ingreso;
@@ -27,8 +28,19 @@ class HabilitacionController extends Controller
         $grupos = $usaGrupos ? Grupo::where('materia_id', $examen->materia_id)->orderBy('nombre')->get() : collect();
         $grupoId = $usaGrupos ? ((int) $request->query('grupo_id') ?: null) : null;
 
+        $request->validate([
+            'orden' => ['nullable', 'in:asc,desc'],
+            'letra' => ['nullable', 'string', 'size:1'],
+        ]);
+        $orden = $request->input('orden', 'asc');
+        $letra = $request->filled('letra') ? mb_strtoupper((string) $request->input('letra')) : null;
+
         $ids = Habilitacion::candidatosIds($examen, $grupoId);
-        $estudiantes = Estudiante::whereIn('id_estudiante', $ids)->orderBy('apellidos')->get();
+        $todos = Estudiante::whereIn('id_estudiante', $ids)->orderBy('apellidos', $orden)->orderBy('nombres', $orden)->get();
+
+        // Letras con las que empiezan los apellidos (para el filtro por letra) y lista final.
+        $letras = $todos->map(fn ($e) => mb_strtoupper(mb_substr((string) $e->apellidos, 0, 1)))->filter()->unique()->sort()->values();
+        $estudiantes = $letra ? $todos->filter(fn ($e) => mb_strtoupper(mb_substr((string) $e->apellidos, 0, 1)) === $letra)->values() : $todos;
 
         $gruposPorEstudiante = [];
         if ($usaGrupos && $ids) {
@@ -43,7 +55,7 @@ class HabilitacionController extends Controller
         $habilitaciones = Habilitacion::where('examen_id', $examen->id)->get()->keyBy('estudiante_id');
 
         $resumen = ['habilitado' => 0, 'inhabilitado' => 0, 'sin_evaluar' => 0];
-        foreach ($estudiantes as $est) {
+        foreach ($todos as $est) {
             $h = $habilitaciones->get($est->id_estudiante);
             $resumen[$h ? $h->estado : 'sin_evaluar']++;
         }
@@ -51,9 +63,13 @@ class HabilitacionController extends Controller
         $motivos = MotivoInhabilitacion::orderBy('descripcion')->get();
         $normas = NormaParticular::where('examen_id', $examen->id)->pluck('norma', 'estudiante_id');
 
+        // Si el examen está dividido en aulas, a cada estudiante se le muestra la suya.
+        $aulaPorEstudiante = ExamenAulaEstudiante::where('examen_id', $examen->id)->with('ambiente')->get()
+            ->mapWithKeys(fn ($f) => [$f->estudiante_id => $f->ambiente?->nombre])->all();
+
         return view('examenes.habilitados', compact(
             'examen', 'usaGrupos', 'grupos', 'grupoId', 'estudiantes', 'gruposPorEstudiante',
-            'habilitaciones', 'resumen', 'motivos', 'normas'
+            'habilitaciones', 'resumen', 'motivos', 'normas', 'orden', 'letra', 'letras', 'aulaPorEstudiante'
         ));
     }
 
@@ -79,6 +95,18 @@ class HabilitacionController extends Controller
             return back()->withErrors(['estudiante_ids' => 'No se puede habilitar estudiantes: el examen está finalizado, cancelado o ya terminó.']);
         }
 
+        // Con el examen ya empezado, habilitar a alguien exige explicar por qué (queda en los reportes).
+        $durante = null;
+        if ($examen->en_curso) {
+            $datosMotivo = $request->validate([
+                'motivo_habilitacion' => ['required', 'string', 'min:5', 'max:500'],
+            ], [
+                'motivo_habilitacion.required' => 'El examen ya empezó: escribe el motivo por el que habilitas al estudiante.',
+                'motivo_habilitacion.min' => 'Explica el motivo con al menos 5 letras.',
+            ]);
+            $durante = ['motivo' => trim($datosMotivo['motivo_habilitacion']), 'usuario_id' => $request->user()->id];
+        }
+
         if ($request->boolean('todos')) {
             $grupoId = $request->filled('grupo_id') ? (int) $request->grupo_id : null;
             $ids = Habilitacion::idsDelGrupo($examen, $grupoId);
@@ -90,7 +118,7 @@ class HabilitacionController extends Controller
 
         // Solo se habilita a estudiantes ACTIVOS: el control de ingreso rechazaría a los demás.
         $separados = Habilitacion::separarActivos($ids);
-        $resultado = Habilitacion::habilitar($examen, $separados['activos'], $respetar);
+        $resultado = Habilitacion::habilitar($examen, $separados['activos'], $respetar, $durante);
         $noActivos = count($separados['no_activos']);
 
         if ($noActivos > 0 && count($resultado['habilitados']) === 0 && count($resultado['respetados']) === 0 && ! $resultado['ignorados']) {

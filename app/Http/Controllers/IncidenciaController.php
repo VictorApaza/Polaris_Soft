@@ -78,6 +78,28 @@ class IncidenciaController extends Controller
         return Storage::disk('local')->response($ruta, null, ['Cache-Control' => 'private, max-age=3600']);
     }
 
+    /** Agrega (o reemplaza) la foto de prueba de una incidencia ya registrada. */
+    public function agregarEvidencia(Request $request, Incidencia $incidencia)
+    {
+        abort_unless($incidencia->examen && $incidencia->examen->permiteA($request->user()), 403);
+
+        $request->validate([
+            'evidencia' => ['required', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+        ], [
+            'evidencia.required' => 'Elige o toma la foto.',
+            'evidencia.image' => 'La prueba debe ser una foto (JPG, PNG o WEBP).',
+            'evidencia.max' => 'La foto de prueba pesa demasiado (máximo 4 MB).',
+        ]);
+
+        $anterior = $incidencia->evidencia_path;
+        $incidencia->update(['evidencia_path' => $request->file('evidencia')->store('incidencias', 'local')]);
+        if ($anterior) {
+            Storage::disk('local')->delete($anterior);
+        }
+
+        return back()->with('status', 'Foto agregada a la incidencia.');
+    }
+
     /** El docente o administrador marca la incidencia como atendida. */
     public function revisar(Request $request, Incidencia $incidencia)
     {
