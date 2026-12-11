@@ -22,6 +22,8 @@
             <a class="btn ghost" href="{{ route('en-vivo.examen', $examen) }}">Control en vivo</a>
             <a class="btn ghost" href="{{ route('habilitaciones.index', $examen) }}">Habilitados</a>
             <a class="btn ghost" href="{{ route('examenes.fotos', $examen) }}">Fotos</a>
+            <a class="btn ghost" href="{{ route('reportes.show', [$examen, 'formato' => 'pdf']) }}"><svg class="i sm"><use href="#i-download"/></svg> PDF</a>
+            <a class="btn ghost" href="{{ route('reportes.show', [$examen, 'formato' => 'xlsx']) }}"><svg class="i sm"><use href="#i-download"/></svg> Excel</a>
             <button class="btn" type="button" onclick="window.print()">Imprimir</button>
         </div>
     </div>
@@ -107,7 +109,7 @@
     </section>
 
     {{-- ================= INCIDENCIAS ================= --}}
-    <section class="seccion">
+    <section class="seccion" data-live-region="incidencias">
         <h2>Incidencias y posibles trampas <span class="n">{{ $incidencias->count() }}</span></h2>
         <div class="card">
             <div class="scroll">
@@ -143,6 +145,13 @@
                                 @if ($i->evidencia_url)
                                     <a href="{{ $i->evidencia_url }}" target="_blank" rel="noopener"><img src="{{ $i->evidencia_url }}" alt="Prueba" style="display:block;margin-top:6px;max-width:110px;border-radius:8px;border:1px solid var(--line)"></a>
                                     <small class="sub">Foto de prueba</small>
+                                @else
+                                    <form class="no-print" method="POST" action="{{ route('incidencias.evidencia.store', $i) }}" enctype="multipart/form-data" style="margin-top:6px">
+                                        @csrf
+                                        <label class="link-btn" style="cursor:pointer">+ Agregar foto
+                                            <input type="file" name="evidencia" accept="image/*" capture="environment" hidden onchange="this.form.submit()">
+                                        </label>
+                                    </form>
                                 @endif
                             </td>
                             <td>{{ $i->controlador->name ?? '—' }}</td>
@@ -175,6 +184,107 @@
             </div>
         </div>
     </section>
+
+    {{-- ================= INTENTOS DE INGRESO ================= --}}
+    <section class="seccion">
+        <h2>Intentos de ingreso <span class="n">{{ $intentos->count() }}</span></h2>
+        <p class="muted" style="margin:-4px 0 10px">Todo lo que no fue un ingreso normal: rechazos, foto que no coincide y suplantación, con la forma en que se intentó (QR o sistema). Aparecen aunque el estudiante no esté habilitado ni tenga foto.</p>
+        <div class="card">
+            <div class="no-print" style="padding:12px 16px;display:flex;gap:10px;flex-wrap:wrap">
+                <input id="int-buscar" type="search" placeholder="Buscar estudiante, código o cédula…" autocomplete="off" style="flex:1;min-width:220px;padding:9px 12px;border:1px solid var(--line);border-radius:9px">
+                <select id="int-via" aria-label="Cómo intentó"><option value="">QR y sistema</option><option value="QR">Solo QR</option><option value="Sistema">Solo sistema</option></select>
+                <select id="int-tipo" aria-label="Tipo"><option value="">Todos los tipos</option><option value="RECHAZADO">Ingreso rechazado</option><option value="FOTO_NO_COINCIDE">Foto no coincide</option><option value="SUPLANTACION">Suplantación</option></select>
+            </div>
+            <div class="scroll" data-live-region="intentos">
+                <table>
+                    <thead>
+                        <tr><th>Hora</th><th>Estudiante</th><th>Cómo intentó</th><th>Tipo</th><th>Detalle</th><th>Controlador</th><th>Foto</th></tr>
+                    </thead>
+                    <tbody>
+                    @forelse ($intentos as $f)
+                        <tr data-intento data-via="{{ $f['via'] }}" data-tipo="{{ $f['tipo_clave'] }}" data-texto="{{ mb_strtolower($f['nombre'].' '.$f['codigo'].' '.$f['ci']) }}" class="{{ $f['tipo_clave'] === 'RECHAZADO' ? '' : 'alerta-fila' }}">
+                            <td class="num strong">{{ $f['fecha']->format('d/m/Y H:i:s') }}</td>
+                            <td class="strong">{{ $f['nombre'] }}<span class="sub">{{ $f['codigo'] }} · CI {{ $f['ci'] }}</span></td>
+                            <td><span class="badge {{ $f['via'] === 'QR' ? 'programado' : 'pendiente' }}">{{ $f['via'] }}</span>@if ($f['via_detalle'] && $f['via_detalle'] !== '—' && $f['via_detalle'] !== 'Código QR')<span class="sub">{{ $f['via_detalle'] }}</span>@endif</td>
+                            <td><span class="badge {{ $f['tipo_clave'] === 'RECHAZADO' ? 'observado' : 'inhabilitado' }}">{{ $f['tipo'] }}</span></td>
+                            <td style="max-width:320px">{{ $f['detalle'] }}@if ($f['ambiente'] !== '—')<span class="sub">Aula {{ $f['ambiente'] }}</span>@endif</td>
+                            <td>{{ $f['controlador'] }}</td>
+                            <td>
+                                @if ($f['foto_url'])
+                                    <a href="{{ $f['foto_url'] }}" target="_blank" rel="noopener"><img src="{{ $f['foto_url'] }}" alt="Foto del intento" style="display:block;max-width:90px;border-radius:8px;border:1px solid var(--line)"></a>
+                                @endif
+                                @if ($f['foto_suplantador_url'])
+                                    <a href="{{ $f['foto_suplantador_url'] }}" target="_blank" rel="noopener"><img src="{{ $f['foto_suplantador_url'] }}" alt="Foto del suplantador" style="display:block;margin-top:4px;max-width:90px;border-radius:8px;border:1px solid var(--danger)"></a>
+                                @endif
+                                @if (! $f['foto_url'])
+                                    <form class="no-print" method="POST" action="{{ $f['agregar_foto_url'] }}" enctype="multipart/form-data">
+                                        @csrf
+                                        <label class="link-btn" style="cursor:pointer">+ Agregar foto
+                                            <input type="file" name="evidencia" accept="image/*" capture="environment" hidden onchange="this.form.submit()">
+                                        </label>
+                                    </form>
+                                @endif
+                            </td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="7" class="empty">No hubo intentos de ingreso rechazados ni sospechosos en este examen.</td></tr>
+                    @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    {{-- ================= HABILITADOS DURANTE EL EXAMEN ================= --}}
+    <section class="seccion" data-live-region="habilitados-durante">
+        <h2>Habilitados durante el examen <span class="n">{{ $habilitadosDurante->count() }}</span></h2>
+        <div class="card">
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>Hora</th><th>Estudiante</th><th>Código</th><th>Motivo</th><th>Lo habilitó</th></tr></thead>
+                    <tbody>
+                    @forelse ($habilitadosDurante as $h)
+                        <tr>
+                            <td class="num strong">{{ $fh($h->habilitado_at) }}</td>
+                            <td class="strong">{{ $h->estudiante ? $h->estudiante->apellidos.', '.$h->estudiante->nombres : '—' }}</td>
+                            <td class="num">{{ $h->estudiante->codigo_universitario ?? '—' }}</td>
+                            <td style="max-width:360px">{{ $h->motivo_habilitacion }}</td>
+                            <td>{{ \App\Models\User::find($h->habilitado_por)?->name ?? '—' }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="5" class="empty">Nadie fue habilitado después de empezar el examen.</td></tr>
+                    @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    {{-- ================= CAMBIOS DE AULA ================= --}}
+    @if ($cambiosAula->isNotEmpty())
+    <section class="seccion">
+        <h2>Cambios de aula <span class="n">{{ $cambiosAula->count() }}</span></h2>
+        <div class="card">
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>Hora</th><th>Aula anterior</th><th>Aula nueva</th><th>Motivo</th><th>Lo hizo</th><th class="t-right">Avisados</th></tr></thead>
+                    <tbody>
+                    @foreach ($cambiosAula as $c)
+                        <tr>
+                            <td class="num strong">{{ $fh($c->created_at) }}</td>
+                            <td>{{ $c->ambiente_anterior ?: '—' }}</td>
+                            <td class="strong">{{ $c->ambiente_nuevo }}</td>
+                            <td style="max-width:320px">{{ $c->motivo ?: '—' }}</td>
+                            <td>{{ $c->usuario->name ?? '—' }}</td>
+                            <td class="num t-right">{{ $c->avisados }}</td>
+                        </tr>
+                    @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+    @endif
 
     {{-- ================= INHABILITADOS Y POR QUÉ ================= --}}
     <section class="seccion">
@@ -269,3 +379,21 @@
         {{ $fotos['OBSERVADA'] ?? 0 }} observadas · {{ $fotos['SIN_FOTO'] ?? 0 }} sin foto.
     </p>
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    const q = document.getElementById('int-buscar'), via = document.getElementById('int-via'), tipo = document.getElementById('int-tipo');
+    function aplicar() {
+        const t = (q.value || '').trim().toLowerCase();
+        document.querySelectorAll('tr[data-intento]').forEach(tr => {
+            tr.hidden = !((t === '' || tr.dataset.texto.includes(t)) && (via.value === '' || tr.dataset.via === via.value) && (tipo.value === '' || tr.dataset.tipo === tipo.value));
+        });
+    }
+    [q, via, tipo].forEach(el => el && el.addEventListener(el.tagName === 'SELECT' ? 'change' : 'input', aplicar));
+    document.addEventListener('live:actualizado', aplicar);
+    // Se actualiza sola cuando el control registra un intento, una incidencia, una habilitación, etc.
+    SciemLive.iniciar({ scope: 'examen', id: {{ $examen->id }} });
+})();
+</script>
+@endpush

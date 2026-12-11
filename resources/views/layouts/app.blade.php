@@ -76,7 +76,9 @@
                 <h3>Mis clases</h3>
                 <a href="{{ route('docente.materias') }}" @class(['active' => request()->routeIs('docente.materias', 'fotos.cargar', 'estudiantes.importar.*')])>
                     <svg class="i"><use href="#i-book"/></svg> Mis materias</a>
-                <a href="{{ route('examenes.index') }}" @class(['active' => request()->routeIs('examenes.index', 'examenes.store', 'examenes.update', 'examenes.destroy')])>
+                <a href="{{ route('docente.estudiantes') }}" @class(['active' => request()->routeIs('docente.estudiantes', 'buscador.*')])>
+                    <svg class="i"><use href="#i-students"/></svg> Mis estudiantes</a>
+                <a href="{{ route('examenes.index') }}" @class(['active' => request()->routeIs('examenes.index', 'examenes.store', 'examenes.update', 'examenes.destroy', 'examenes.aulas*')])>
                     <svg class="i"><use href="#i-exams"/></svg> Exámenes</a>
                 <a href="{{ route('docente.examenes') }}" @class(['active' => request()->routeIs('docente.examenes', 'habilitaciones.*', 'examenes.fotos')])>
                     <svg class="i"><use href="#i-users"/></svg> Habilitar estudiantes</a>
@@ -149,6 +151,7 @@
 <script src="{{ asset('js/sciem.js') }}"></script>
 @auth
 <script src="{{ asset('js/offline.js') }}"></script>
+<script src="{{ asset('js/live.js') }}"></script>
 @endauth
 @stack('scripts')
 </body>

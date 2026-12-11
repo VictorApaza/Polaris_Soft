@@ -99,6 +99,12 @@
                                     <svg class="i"><use href="#i-students"/></svg></a>
                                 <a class="icon-btn" href="{{ route('examenes.auxiliares', $e) }}" title="Auxiliares de control" aria-label="Auxiliares de control">
                                     <svg class="i"><use href="#i-users"/></svg></a>
+                                <a class="icon-btn" href="{{ route('examenes.aulas', $e) }}" title="Dividir en aulas" aria-label="Dividir en aulas">
+                                    <svg class="i"><use href="#i-exams"/></svg></a>
+                                <button type="button" class="icon-btn" title="Cambiar aula (avisa a los estudiantes)" aria-label="Cambiar aula"
+                                        data-cambiar-aula data-url="{{ route('examenes.cambiar-ambiente', $e) }}" data-nombre="{{ $e->nombre }}" data-actual="{{ $e->ambiente }}"
+                                        @disabled($e->cerrado)>
+                                    <svg class="i"><use href="#i-building"/></svg></button>
                                 <button type="button" class="icon-btn" title="Editar" aria-label="Editar"
                                         data-edit="{{ json_encode($payload) }}" data-url="{{ $url }}" data-id="{{ $e->id }}" @disabled($e->estado === 'finalizado')>
                                     <svg class="i"><use href="#i-edit"/></svg></button>
@@ -201,10 +207,11 @@
                     </div>
                     <div class="field">
                         <label for="x-amb">Ambiente / Aula <span class="req">*</span></label>
+                        <input id="x-amb-buscar" type="search" placeholder="Buscar aula por nombre, ubicación o capacidad…" autocomplete="off" aria-label="Buscar ambiente" style="margin-bottom:6px">
                         <select id="x-amb" name="ambiente" required>
                             <option value="">Seleccione un ambiente…</option>
                             @foreach ($ambientes as $ambiente)
-                                <option value="{{ $ambiente->nombre }}" data-capacidad="{{ $ambiente->capacidad }}" @selected(old('ambiente') === $ambiente->nombre)>{{ $ambiente->nombre }}</option>
+                                <option value="{{ $ambiente->nombre }}" data-capacidad="{{ $ambiente->capacidad }}" data-buscar="{{ mb_strtolower($ambiente->nombre.' '.$ambiente->ubicacion.' '.$ambiente->capacidad) }}" @selected(old('ambiente') === $ambiente->nombre)>{{ $ambiente->nombre }} · cap. {{ $ambiente->capacidad }}{{ $ambiente->ubicacion ? ' · '.$ambiente->ubicacion : '' }}</option>
                             @endforeach
                         </select>
                         @error('ambiente')<p class="err">{{ $message }}</p>@enderror
@@ -244,6 +251,42 @@
             </div>
         </form>
     </dialog>
+
+    {{-- ================= MODAL: cambiar el aula del examen y avisar a los estudiantes ================= --}}
+    <dialog id="modal-cambiar-aula">
+        <form method="POST" id="form-cambiar-aula" action="#">
+            @csrf
+            <div class="m-head">
+                <span class="ic"><svg class="i"><use href="#i-building"/></svg></span>
+                <div><b>Cambiar el aula del examen</b><small id="ca-nombre"></small></div>
+                <button type="button" class="icon-btn x" aria-label="Cerrar" onclick="this.closest('dialog').close()"><svg class="i"><use href="#i-x"/></svg></button>
+            </div>
+            <div class="m-body">
+                <p class="muted" style="margin-bottom:10px">Aula actual: <b id="ca-actual"></b>. Los estudiantes reciben un correo y el aviso aparece en su portal.</p>
+                <div class="field">
+                    <label for="ca-buscar">Buscar aula</label>
+                    <input id="ca-buscar" type="search" placeholder="Nombre, ubicación o capacidad…" autocomplete="off">
+                </div>
+                <div class="field">
+                    <label for="ca-ambiente">Nueva aula <span class="req">*</span></label>
+                    <select id="ca-ambiente" name="ambiente" required>
+                        <option value="">Seleccione el aula…</option>
+                        @foreach ($ambientes as $ambiente)
+                            <option value="{{ $ambiente->nombre }}" data-buscar="{{ mb_strtolower($ambiente->nombre.' '.$ambiente->ubicacion.' '.$ambiente->capacidad) }}">{{ $ambiente->nombre }} · cap. {{ $ambiente->capacidad }}{{ $ambiente->ubicacion ? ' · '.$ambiente->ubicacion : '' }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="ca-motivo">Motivo <i>opcional, se lo mostramos al estudiante</i></label>
+                    <textarea id="ca-motivo" name="motivo" rows="2" maxlength="500" placeholder="Ej.: el aula tiene un problema con la luz."></textarea>
+                </div>
+            </div>
+            <div class="m-foot">
+                <button type="button" class="btn ghost" onclick="this.closest('dialog').close()">Cancelar</button>
+                <button type="submit" class="btn"><svg class="i sm"><use href="#i-check"/></svg> Cambiar y avisar</button>
+            </div>
+        </form>
+    </dialog>
 @endsection
 
 @push('scripts')
@@ -260,6 +303,33 @@
     }
 
     selAmbiente.addEventListener('change', actualizarCapacidad);
+
+    /** Buscador de aulas: deja en la lista solo las que coinciden (siempre conserva la elegida). */
+    function buscadorDeSelect(input, select) {
+        const todas = Array.from(select.options).map(o => o.cloneNode(true));
+        const aplicar = () => {
+            const q = input.value.trim().toLowerCase();
+            const elegida = select.value;
+            select.replaceChildren(...todas.filter(o => o.value === '' || o.value === elegida || q === '' || (o.dataset.buscar || '').includes(q)).map(o => o.cloneNode(true)));
+            select.value = elegida;
+        };
+        input.addEventListener('input', aplicar);
+        return { reiniciar() { input.value = ''; aplicar(); } };
+    }
+    const buscadorAula = buscadorDeSelect(document.getElementById('x-amb-buscar'), selAmbiente);
+    document.getElementById('modal-examen').addEventListener('close', () => buscadorAula.reiniciar());
+
+    const dlgAula = document.getElementById('modal-cambiar-aula');
+    const buscadorCambio = buscadorDeSelect(document.getElementById('ca-buscar'), document.getElementById('ca-ambiente'));
+    document.querySelectorAll('[data-cambiar-aula]').forEach(b => b.addEventListener('click', () => {
+        document.getElementById('form-cambiar-aula').action = b.dataset.url;
+        document.getElementById('ca-nombre').textContent = b.dataset.nombre;
+        document.getElementById('ca-actual').textContent = b.dataset.actual;
+        document.getElementById('ca-motivo').value = '';
+        buscadorCambio.reiniciar();
+        document.getElementById('ca-ambiente').value = '';
+        dlgAula.showModal();
+    }));
 
     function filtrarAsignaturas(asignaturaId = selAsignatura.value) {
         const carrera = selCarrera.value;

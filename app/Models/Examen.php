@@ -77,6 +77,12 @@ class Examen extends Model
         return in_array($this->estado, ['finalizado', 'cancelado'], true) || $this->ya_paso;
     }
 
+    /** ¿El examen ya empezó y todavía no terminó? (habilitar a alguien en este momento exige un motivo) */
+    public function getEnCursoAttribute(): bool
+    {
+        return ! $this->cerrado && now()->greaterThanOrEqualTo($this->inicio);
+    }
+
     /** Desde cuándo se puede verificar y registrar ingresos (minutos antes del inicio, configurable). */
     public function getIngresoAbreEnAttribute(): \Carbon\Carbon
     {

@@ -297,7 +297,18 @@ class EstudianteController extends Controller
 
         // --- Todo válido: se crean los estudiantes y sus asignaciones ---
         $resumen = DB::transaction(function () use ($filas, $request, $grupo, $facultad, $carrera, $existentes) {
-            $resumen = ['nuevos' => 0, 'asignados' => 0, 'ya_estaban' => 0];
+            $resumen = ['nuevos' => 0, 'asignados' => 0, 'ya_estaban' => 0, 'lista' => []];
+
+            // Cada fila del archivo queda en la lista que se muestra en pantalla al terminar la importación.
+            $anotar = function (string $estado, array $fila) use (&$resumen) {
+                $resumen['lista'][] = [
+                    'estado' => $estado,
+                    'codigo' => trim((string) $fila['codigo_universitario']),
+                    'ci' => trim((string) $fila['ci']).(trim((string) ($fila['ci_complemento'] ?? '')) !== '' ? '-'.trim((string) $fila['ci_complemento']) : ''),
+                    'nombres' => Texto::nombrePropio($fila['nombres']),
+                    'apellidos' => Texto::nombrePropio($fila['apellidos']),
+                ];
+            };
 
             foreach ($filas as $fila) {
                 $codigo = trim((string) $fila['codigo_universitario']);
@@ -309,6 +320,7 @@ class EstudianteController extends Controller
 
                     if ($yaEnMateria) {
                         $resumen['ya_estaban']++;   // ya cursa esta materia (la asignación es única por materia)
+                        $anotar('ya_estaba', $fila);
                         continue;
                     }
 
@@ -320,6 +332,7 @@ class EstudianteController extends Controller
                     ]);
                     app(InscripcionAsignaturaService::class)->inscribir($existentes[$codigo], (int) $request->materia_id);
                     $resumen['asignados']++;
+                    $anotar('asignado', $fila);
 
                     continue;
                 }
@@ -345,6 +358,7 @@ class EstudianteController extends Controller
                 app(InscripcionAsignaturaService::class)->inscribir((int) $estudiante->getKey(), (int) $request->materia_id);
 
                 $resumen['nuevos']++;
+                $anotar('nuevo', $fila);
             }
 
             return $resumen;
@@ -358,7 +372,13 @@ class EstudianteController extends Controller
             $mensaje .= ", {$resumen['ya_estaban']} que ya cursaban esta materia (sin cambios)";
         }
 
-        return redirect()->route($esDocente ? 'docente.materias' : 'estudiantes.index')->with('status', $mensaje.'.');
+        // La lista de lo importado se muestra en el momento: el docente va a «Mis estudiantes» (filtrada por la materia)
+        // y el administrador a la lista de estudiantes.
+        $destino = $esDocente
+            ? redirect()->route('docente.estudiantes', ['materia_id' => $request->materia_id, 'grupo_id' => $grupo->id])
+            : redirect()->route('estudiantes.index');
+
+        return $destino->with('status', $mensaje.'.')->with('importados', $resumen['lista']);
     }
 
     /** Lee un CSV subido y lo devuelve como array de filas asociativas (null si no se pudo leer). */

@@ -13,6 +13,7 @@ use App\Models\Ingreso;
 use App\Models\IntentoIngreso;
 use App\Models\Materia;
 use App\Models\Verificacion;
+use App\Services\CambioAmbienteService;
 use App\Services\ConflictoHorarioService;
 use Carbon\Carbon;
 use Illuminate\Database\QueryException;
@@ -29,6 +30,10 @@ class ExamenController extends Controller
 {
     /** Letras, espacios, acentos y ñ (sin números ni símbolos). */
     private const REGEX_ALFABETICO = '/^[\pL\s]+$/u';
+
+    public function __construct(private readonly CambioAmbienteService $cambios)
+    {
+    }
 
     public function index(Request $request)
     {
@@ -79,6 +84,7 @@ class ExamenController extends Controller
     {
         $this->autorizar($request, $examen);
         $data = $this->validar($request, $examen);
+        $ambienteAnterior = (string) $examen->ambiente;
 
         try {
             $examen->update($data);
@@ -86,10 +92,46 @@ class ExamenController extends Controller
             return $this->errorDuplicado();
         }
 
-        return $this->conAvisoDeHorario(
-            redirect()->route('examenes.index')->with('status', 'Examen actualizado correctamente.'),
-            $examen->fresh()
-        );
+        $redireccion = redirect()->route('examenes.index')->with('status', 'Examen actualizado correctamente.');
+
+        // Si al editar cambió el aula, queda en el historial y se avisa a los estudiantes (por correo y en su portal).
+        if ($ambienteAnterior !== '' && $ambienteAnterior !== (string) $examen->ambiente && ! $examen->fresh()->cerrado) {
+            try {
+                $this->cambios->registrarCambioAplicado($examen->fresh(), $ambienteAnterior, null, $request->user());
+                $redireccion->with('status', 'Examen actualizado correctamente. Se avisó a los estudiantes del cambio de aula.');
+            } catch (\Throwable $e) {
+                report($e);   // el aviso nunca debe impedir que el examen se guarde
+            }
+        }
+
+        return $this->conAvisoDeHorario($redireccion, $examen->fresh());
+    }
+
+    /**
+     * Cambia el aula del examen (también cuando ya empezó) y avisa a los estudiantes por correo y en su portal.
+     * Es una acción aparte de «Editar» para poder hacerlo rápido, con su motivo, sin tocar fecha ni hora.
+     */
+    public function cambiarAmbiente(Request $request, Examen $examen)
+    {
+        $this->autorizar($request, $examen);
+
+        $data = $request->validate([
+            'ambiente' => ['required', 'string', Rule::exists('ambientes', 'nombre')],
+            'motivo' => ['nullable', 'string', 'max:500'],
+        ], [
+            'ambiente.required' => 'Elige la nueva aula.',
+            'ambiente.exists' => 'Selecciona un ambiente registrado.',
+        ]);
+
+        $nuevo = Ambiente::where('nombre', $data['ambiente'])->firstOrFail();
+        $r = $this->cambios->cambiar($examen, $nuevo, $data['motivo'] ?? null, $request->user());
+
+        $mensaje = "El examen pasó al aula {$nuevo->nombre}. Se avisó por correo a {$r['avisados']} estudiante(s) y el cambio ya aparece en su portal.";
+        if ($r['fallidos'] > 0) {
+            $mensaje .= " No se pudo enviar el correo a {$r['fallidos']} (igual lo ven en su portal).";
+        }
+
+        return redirect()->route('examenes.index')->with('status', $mensaje);
     }
 
     public function destroy(Request $request, Examen $examen)

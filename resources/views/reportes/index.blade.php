@@ -10,6 +10,8 @@
             <p>Cuántos estudiantes entraron, cuántos no, cuántos fueron inhabilitados y si hubo incidencias.</p>
         </div>
         <div class="head-actions no-print">
+            <a class="btn ghost" href="{{ route('reportes.index', ['formato' => 'pdf']) }}"><svg class="i sm"><use href="#i-download"/></svg> PDF</a>
+            <a class="btn ghost" href="{{ route('reportes.index', ['formato' => 'xlsx']) }}"><svg class="i sm"><use href="#i-download"/></svg> Excel</a>
             <a class="btn" href="{{ route('reportes.cantidades') }}"><svg class="i sm"><use href="#i-dashboard"/></svg> Cantidades por fechas</a>
         </div>
     </div>

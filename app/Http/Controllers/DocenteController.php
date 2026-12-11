@@ -30,9 +30,20 @@ class DocenteController extends Controller
 
     public function index()
     {
-        $docentes = Docente::with('usuario')->withCount('grupos')->orderBy('nombre')->get();
+        $docentes = Docente::with(['usuario', 'grupos.materia'])->withCount('grupos')->orderBy('nombre')->get();
+
+        // Facultades y carreras en las que da clases cada docente (se deducen de las materias de sus grupos).
+        $ensenanza = $docentes->mapWithKeys(fn ($d) => [$d->id => [
+            'facultades' => $d->grupos->map(fn ($g) => $g->materia?->facultad)->filter()->unique()->sort()->values()->all(),
+            'carreras' => $d->grupos->map(fn ($g) => $g->materia?->carrera)->filter()->unique()->sort()->values()->all(),
+        ]]);
+        $facultades = $ensenanza->pluck('facultades')->flatten()->unique()->sort()->values();
+        $carreras = $ensenanza->pluck('carreras')->flatten()->unique()->sort()->values();
 
         return view('docentes.index', [
+            'ensenanza' => $ensenanza,
+            'facultades' => $facultades,
+            'carreras' => $carreras,
             'docentes' => $docentes,
             'grados' => Grados::OPCIONES,
             'usuariosDocentes' => User::where('rol', 'docente')->orderBy('name')->get(['id', 'name', 'email']),
